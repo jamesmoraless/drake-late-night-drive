@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { IncomingMessage } from 'node:http';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { handleAnswers, handleEvent } from './server/extras.ts';
 import { handleSubmit } from './server/handler.ts';
 import { createExampleJudge, createMemoryStore } from './server/memoryStore.ts';
 import type { PromptRecord, PublicPrompt } from './shared/types.ts';
@@ -47,7 +48,7 @@ function readBody(req: IncomingMessage): Promise<string> {
 }
 
 /**
- * Local stand-in for api/submit.ts so `npm run dev` is playable with no keys.
+ * Local stand-in for the functions in api/ so `npm run dev` is playable with no keys.
  * It runs the real handler against an in-memory store and judges answers by
  * matching the prompt's example answers. Use `vercel dev` for the real thing.
  */
@@ -58,32 +59,51 @@ function devApi(): Plugin {
     name: 'late-night-drive:dev-api',
     apply: 'serve',
     configureServer(server) {
-      server.middlewares.use('/api/submit', (req, res) => {
-        void (async () => {
-          res.setHeader('Content-Type', 'application/json');
-          if (req.method !== 'POST') {
-            res.statusCode = 405;
-            res.end(JSON.stringify({ code: 'method', error: 'Use POST.' }));
-            return;
-          }
-          let body: unknown = null;
-          try {
-            body = JSON.parse(await readBody(req));
-          } catch {
-            body = null;
-          }
-          await new Promise((r) => setTimeout(r, 450)); // feel like a real round trip
-          const result = await handleSubmit(body, 'dev', { prompts: loadPrompts(), store, judge });
-          res.statusCode = result.status;
-          res.end(JSON.stringify(result.body));
-        })();
-      });
+      const routes: Record<string, (body: unknown) => Promise<{ status: number; body: unknown }>> = {
+        '/api/submit': (body) => handleSubmit(body, 'dev', { prompts: loadPrompts(), store, judge }),
+        '/api/event': (body) => handleEvent(body, 'dev', { prompts: loadPrompts(), store }),
+        '/api/answers': (body) => handleAnswers(body, 'dev', { prompts: loadPrompts(), store }),
+      };
+      for (const [path, run] of Object.entries(routes)) {
+        server.middlewares.use(path, (req, res) => {
+          void (async () => {
+            res.setHeader('Content-Type', 'application/json');
+            if (req.method !== 'POST') {
+              res.statusCode = 405;
+              res.end(JSON.stringify({ code: 'method', error: 'Use POST.' }));
+              return;
+            }
+            let body: unknown = null;
+            try {
+              body = JSON.parse(await readBody(req));
+            } catch {
+              body = null;
+            }
+            if (path === '/api/submit') await new Promise((r) => setTimeout(r, 450)); // feel like a real round trip
+            const result = await run(body);
+            res.statusCode = result.status;
+            res.end(JSON.stringify(result.body));
+          })();
+        });
+      }
     },
   };
 }
 
+/**
+ * Link previews need absolute URLs. SITE_URL wins if set; otherwise Vercel's
+ * production domain is used; locally the tags fall back to root-relative paths.
+ */
+function siteUrl(): Plugin {
+  const host = process.env.SITE_URL ?? (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '');
+  return {
+    name: 'late-night-drive:site-url',
+    transformIndexHtml: (html) => html.replaceAll('%SITE_URL%', host.replace(/\/+$/, '')),
+  };
+}
+
 export default defineConfig({
-  plugins: [publicPrompts(), devApi()],
+  plugins: [publicPrompts(), devApi(), siteUrl()],
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 900,

@@ -7,7 +7,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import promptData from '../data/prompts.json' with { type: 'json' };
 import { dayNumber, pickDaily, rotationPool, torontoDate } from '../shared/daily';
 import { distanceForPopularity, popularityPercent } from '../shared/rarity';
-import type { PromptRecord, SubmitRequest, SubmitResponse } from '../shared/types';
+import type { DayAnswers, PromptRecord, SubmitRequest, SubmitResponse } from '../shared/types';
 
 const prompts = promptData as PromptRecord[];
 const SHOTS = 'screenshots';
@@ -36,6 +36,32 @@ const phase = (page: Page) => page.evaluate(() => window.__lnd.phase);
 const km = (page: Page) => page.evaluate(() => window.__lnd.km);
 const waitForPhase = (page: Page, name: string) =>
   page.waitForFunction((n) => window.__lnd.phase === n, name, { timeout: 60_000 });
+
+/** Stands in for /api/event and /api/answers, recording the events the page sends. */
+async function mockExtras(page: Page, events: { event: string; deviceId: string }[], mine: string[]) {
+  await page.route('**/api/event', async (route: Route) => {
+    events.push(route.request().postDataJSON() as { event: string; deviceId: string });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
+  });
+  await page.route('**/api/answers', async (route: Route) => {
+    const date = torontoDate();
+    const answers: DayAnswers = {
+      date,
+      prompts: pickDaily(date, prompts).map((p, i) => ({
+        promptId: p.id,
+        total: 1284,
+        distinct: 41,
+        top: [
+          { answer: 'One Dance', count: 520, pct: 40 },
+          { answer: 'Hotline Bling', count: 310, pct: 24 },
+          { answer: mine[i] ?? 'x', count: 14, pct: 1 },
+        ],
+        rarest: { answer: 'Deep Cut Nobody Knows', count: 1, pct: 0 },
+      })),
+    };
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answers) });
+  });
+}
 
 async function mockSubmit(page: Page, requests: SubmitRequest[]) {
   let totalKm = 0;
@@ -92,6 +118,9 @@ test('plays a full day from Humber Bay to the CN Tower', async ({ page, context 
   page.on('pageerror', (error) => errors.push(error.message));
   const requests: SubmitRequest[] = [];
   await mockSubmit(page, requests);
+  const events: { event: string; deviceId: string }[] = [];
+  const mine: string[] = [];
+  await mockExtras(page, events, mine);
 
   const date = torontoDate();
   const today = pickDaily(date, prompts);
@@ -103,6 +132,7 @@ test('plays a full day from Humber Bay to the CN Tower', async ({ page, context 
         ? 'idk, the 6ix?'
         : p.example_valid_answers.at(-1)!,
   );
+  mine.push(...typed);
   const distances = SCRIPT.map((s) => (s.kind === 'invalid' ? 0 : distanceForPopularity(s.popularity)));
   const expectedTotal = distances.reduce((a, b) => a + b, 0);
 
@@ -188,6 +218,8 @@ test('plays a full day from Humber Bay to the CN Tower', async ({ page, context 
   expect(share).toContain(`Drake: Late Night Drive #${dayNumber(date)}`);
   expect(share).toContain(`${expectedTotal.toFixed(2)} km → CN Tower`);
   expect(share).toContain('⬜🟪🟥🟪🟪');
+  expect(share).toContain('Views from the top');
+  expect(share).toContain(`?beat=${expectedTotal.toFixed(2)}&day=${dayNumber(date)}`);
   await expect(page.getByTestId('field-stats')).toContainText('#38');
   await expect(page.getByTestId('field-stats')).toContainText('standard deviations above');
   await expect(page.getByTestId('countdown')).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
@@ -196,6 +228,18 @@ test('plays a full day from Humber Bay to the CN Tower', async ({ page, context 
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(share);
   await page.waitForTimeout(2800);
   await page.screenshot({ path: `${SHOTS}/09-results-share-countdown.png` });
+
+  // --- What everyone said, and the anonymous funnel counts ------------------
+  await page.getByRole('button', { name: 'See what everyone said' }).click();
+  const said = page.getByRole('dialog', { name: 'What everyone said' });
+  await expect(said).toContainText('One Dance');
+  await expect(said).toContainText(`${typed[1]} (you)`);
+  await expect(said).toContainText('Rarest: Deep Cut Nobody Knows');
+  await page.screenshot({ path: `${SHOTS}/24-what-everyone-said.png` });
+  await said.getByRole('button', { name: 'Done' }).click();
+  await expect(said).toHaveCount(0);
+  expect(events.map((e) => e.event)).toEqual(['visit', 'start', 'finish', 'share', 'answers']);
+  for (const e of events) expect(Object.keys(e).sort()).toEqual(['deviceId', 'event']);
 
   // The mocked API saw one request per prompt, with the right shape, and no key material.
   expect(requests).toHaveLength(5);
@@ -327,6 +371,26 @@ test.describe('mobile portrait', () => {
     }
     await page.screenshot({ path: `${SHOTS}/23-mobile-share-button.png` });
   });
+});
+
+test('a shared link challenges a friend to beat the distance', async ({ page }) => {
+  const day = dayNumber(torontoDate());
+  await page.goto(`/?beat=6.4&day=${day}`);
+  await expect(page.getByTestId('challenge')).toHaveText('A friend drove 6.40 km today. Beat it.');
+  // The address bar is tidied, and the challenge survives a reload.
+  expect(new URL(page.url()).search).toBe('');
+  await page.screenshot({ path: `${SHOTS}/25-challenge-link.png` });
+  await page.reload();
+  await expect(page.getByTestId('challenge')).toBeVisible();
+
+  // A link from another day says so instead of comparing different prompts.
+  await page.goto(`/?beat=3.2&day=${day + 3}`);
+  await expect(page.getByTestId('challenge')).toContainText('on an earlier day');
+  // Junk in the link is ignored.
+  await page.evaluate(() => localStorage.clear());
+  await page.goto('/?beat=%3Cscript%3E&day=1');
+  await expect(page.getByRole('button', { name: 'Start the drive' })).toBeVisible();
+  await expect(page.getByTestId('challenge')).toHaveCount(0);
 });
 
 test('garage shows locked silhouettes and lets you pick an unlocked car', async ({ page }) => {

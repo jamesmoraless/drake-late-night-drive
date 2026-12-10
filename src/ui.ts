@@ -3,7 +3,7 @@ import { addDays, dayIndex, dayNumber } from '../shared/daily';
 import { isUnlocked, unlockProgress, type CarRecord, type GarageStats } from '../shared/garage';
 import { tierLadder, type Tier } from '../shared/rarity';
 import { LANDMARKS, ROUTE_KM, landmarkAt } from '../shared/route';
-import { STATS_BUCKET_KM, type DayStats, PublicPrompt } from '../shared/types';
+import { STATS_BUCKET_KM, type DayAnswers, type DayStats, PublicPrompt } from '../shared/types';
 import { createMinimap } from './minimap';
 import { TIER_LABEL } from './share';
 import type { AnswerRecord, Settings } from './storage';
@@ -154,6 +154,11 @@ export interface ResultsView {
   finishedPlayers: number;
   stats: DayStats | null;
   shareText: string;
+  /** A friend's distance to beat, from a shared link, when it was for this day. */
+  challengeKm?: number | null;
+  onShared?: () => void;
+  /** Loads what everyone said. Absent in tests that don't need it. */
+  loadAnswers?: () => Promise<DayAnswers>;
   msUntilNext: () => number;
 }
 
@@ -361,6 +366,7 @@ export class UI {
     played: boolean;
     inProgress: boolean;
     carName: string;
+    challenge?: { km: number; today: boolean } | null;
     onStart: () => void;
     onArchive: () => void;
     onGarage: () => void;
@@ -399,6 +405,17 @@ export class UI {
     settings.dataset.action = 'settings';
     settings.addEventListener('click', () => this.onSettings());
     actions.append(start, garage, archive, settings);
+    if (options.challenge) {
+      const dare = el(
+        'p',
+        'dare',
+        options.challenge.today
+          ? `A friend drove ${options.challenge.km.toFixed(2)} km today. Beat it.`
+          : `A friend drove ${options.challenge.km.toFixed(2)} km on an earlier day. Today has new prompts: see how far you get.`,
+      );
+      dare.dataset.testid = 'challenge';
+      card.prepend(dare);
+    }
     card.append(el('p', 'driving', `Tonight's car: ${options.carName}`));
     card.append(
       actions,
@@ -538,6 +555,18 @@ export class UI {
       const rankNode = el('div', 'rank', rank);
       rankNode.dataset.testid = 'percentile';
       card.append(rankNode);
+      if (typeof view.challengeKm === 'number') {
+        const gap = view.totalKm - view.challengeKm;
+        const verdict =
+          Math.abs(gap) < 0.005
+            ? `Dead level with your friend\u2019s ${view.challengeKm.toFixed(2)} km.`
+            : gap > 0
+              ? `You beat your friend\u2019s ${view.challengeKm.toFixed(2)} km by ${gap.toFixed(2)} km.`
+              : `${(-gap).toFixed(2)} km short of your friend\u2019s ${view.challengeKm.toFixed(2)} km.`;
+        const dare = el('div', 'dare', verdict);
+        dare.dataset.testid = 'challenge-result';
+        card.append(dare);
+      }
       if (view.stats && view.stats.finished >= 2) card.append(fieldStats(view.stats, view.totalKm));
     }
 
@@ -557,14 +586,23 @@ export class UI {
       list.append(item);
     });
     card.append(list);
+    if (view.loadAnswers) {
+      const said = el('button', 'said-link', 'See what everyone said');
+      said.type = 'button';
+      said.dataset.action = 'said';
+      said.addEventListener('click', () => this.showSaid(view));
+      card.append(said);
+    }
 
     const buttons = el('div', 'actions');
     if (!view.archive) {
       const share = el('pre', '', view.shareText);
       share.dataset.testid = 'share-text';
       card.append(share);
-      const copyIt = () =>
+      const copyIt = () => {
+        view.onShared?.();
         void this.copy(view.shareText).then((ok) => this.toast(ok ? 'Copied. Go flex.' : 'Select the text above to copy it.'));
+      };
       // Phones and tablets get the system share sheet first; copy stays as the second option.
       const canShare = typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches;
       if (canShare) {
@@ -572,6 +610,7 @@ export class UI {
         send.type = 'button';
         send.dataset.action = 'share';
         send.addEventListener('click', () => {
+          view.onShared?.();
           navigator.share({ text: view.shareText }).catch((error: unknown) => {
             // Closing the share sheet is not a failure. Anything else falls back to copying.
             if (!(error instanceof DOMException && error.name === 'AbortError')) copyIt();
@@ -791,6 +830,74 @@ export class UI {
   // --- Settings ------------------------------------------------------------
 
   /** A panel over whatever is on screen. Every change is applied and saved straight away. */
+  /** What everyone said: the most common answers to each prompt, with the player's own marked. */
+  private showSaid(view: ResultsView): void {
+    const layer = this.settingsLayer;
+    layer.replaceChildren();
+    const card = el('div', 'settings said panel');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', 'What everyone said');
+    card.append(el('h2', '', 'What everyone said'));
+    const body = el('div', 'said-body');
+    body.append(el('p', 'fineprint', 'Loading\u2026'));
+    const close = el('button', 'btn', 'Done');
+    close.type = 'button';
+    const hide = () => {
+      layer.hidden = true;
+      layer.replaceChildren();
+      window.removeEventListener('keydown', onKey);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') hide();
+    };
+    close.addEventListener('click', hide);
+    layer.onclick = (event) => {
+      if (event.target === layer) hide();
+    };
+    window.addEventListener('keydown', onKey);
+    card.append(body, close);
+    layer.append(card);
+    layer.hidden = false;
+    close.focus({ preventScroll: true });
+
+    view.loadAnswers!().then(
+      (day) => {
+        body.replaceChildren();
+        day.prompts.forEach((entry, i) => {
+          const mine = view.answers[i];
+          const section = el('section');
+          section.append(el('h3', '', view.prompts[i]?.prompt ?? `Prompt ${i + 1}`));
+          if (!entry.top.length) {
+            section.append(el('p', 'fineprint', 'No valid answers yet.'));
+          } else {
+            const list = el('ul');
+            const row = (answer: { answer: string; count: number; pct: number }, note = '') => {
+              const item = el('li');
+              const you = Boolean(mine?.valid && mine.canonical === answer.answer);
+              if (you) item.className = 'you';
+              const bar = el('i');
+              bar.style.width = `${Math.max(2, answer.pct)}%`;
+              const name = el('span', 'name', `${note}${answer.answer}${you ? ' (you)' : ''}`);
+              const count = el('span', 'count', `${answer.pct}% \u00b7 ${answer.count.toLocaleString()}`);
+              item.append(bar, name, count);
+              list.append(item);
+            };
+            entry.top.forEach((answer) => row(answer));
+            if (entry.rarest) row(entry.rarest, 'Rarest: ');
+            section.append(list);
+            const drivers = `${entry.total.toLocaleString()} ${entry.total === 1 ? 'driver' : 'drivers'}`;
+            const kinds = `${entry.distinct.toLocaleString()} different valid ${entry.distinct === 1 ? 'answer' : 'answers'}`;
+            section.append(el('p', 'fineprint', `${drivers} answered \u00b7 ${kinds}`));
+          }
+          body.append(section);
+        });
+      },
+      (error: unknown) => {
+        body.replaceChildren(el('p', 'fineprint', error instanceof Error ? error.message : 'Answers are not available right now.'));
+      },
+    );
+  }
+
   showSettings(options: { settings: Settings; muted: boolean; onChange: (settings: Settings) => void; onMute: (muted: boolean) => void }): void {
     const layer = this.settingsLayer;
     layer.replaceChildren();

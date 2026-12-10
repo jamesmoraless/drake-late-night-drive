@@ -70,3 +70,29 @@ export interface SubmitError {
   error: string;
   code: 'bad_request' | 'rate_limited' | 'not_today' | 'unavailable' | 'method';
 }
+
+/** Funnel steps counted once per device per day. No personal data. */
+export const EVENT_NAMES = ['visit', 'start', 'finish', 'share', 'challenge', 'answers'] as const;
+export type EventName = (typeof EVENT_NAMES)[number];
+
+export interface SaidAnswer {
+  answer: string;
+  count: number;
+  /** Share of everyone who answered the prompt, valid or not. 0-100. */
+  pct: number;
+}
+
+/** What everyone said for one day, shown after finishing. Valid answers only. */
+export interface DayAnswers {
+  date: string;
+  prompts: {
+    promptId: string;
+    /** Drivers who answered this prompt, valid or not. */
+    total: number;
+    /** Different valid answers given. */
+    distinct: number;
+    top: SaidAnswer[];
+    /** The least-said valid answer, when it is not already in `top`. */
+    rarest: SaidAnswer | null;
+  }[];
+}

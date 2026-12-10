@@ -152,3 +152,18 @@ export function loadSettings(): Settings {
 export function saveSettings(settings: Settings): void {
   write('settings', JSON.stringify(settings));
 }
+
+/** A distance a friend's shared link asked this player to beat. */
+export function loadChallenge(): { km: number; day: number } | null {
+  try {
+    const value = JSON.parse(read('challenge') ?? 'null') as { km?: unknown; day?: unknown } | null;
+    if (value && typeof value.km === 'number' && typeof value.day === 'number') return { km: value.km, day: value.day };
+  } catch {
+    /* ignore a corrupt value */
+  }
+  return null;
+}
+
+export function saveChallenge(challenge: { km: number; day: number }): void {
+  write('challenge', JSON.stringify(challenge));
+}

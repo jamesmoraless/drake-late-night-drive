@@ -85,6 +85,18 @@ There is no named leaderboard: players are anonymous. Instead the results card c
 
 The bars are real counts. The bell curve is a summary laid over them and only appears once five drivers have finished. The stats are a snapshot from the moment you finish.
 
+### What everyone said
+
+After finishing, "See what everyone said" lists the five most common valid answers to each prompt with their share and count, marks yours, and calls out the rarest one. Today's list is only served to a device that has answered all five prompts, so it can't be used to pick answers. Past days are open to everyone.
+
+### Sharing and challenge links
+
+The share text ends with a link that carries your distance (`?beat=7.64&day=10`). A friend who opens it sees "A friend drove 7.64 km today. Beat it." on the title screen, and their results card says by how much they won or lost. A link from an earlier day says so instead, since the prompts are different. Pasted into a chat or a post, the link shows a preview image of the title screen (`public/og.png`).
+
+### Visitor counts
+
+The game counts six steps once per browser per day: visit, start, finish, share, arrived by a challenge link, and opened "what everyone said". Only the anonymous device id, the date and the step name are stored: no IP address, no personal data. To read the numbers, open the `daily_funnel` view in the Supabase table editor: one row per day.
+
 ### Garage
 
 Ten original low-poly cars with invented names and no badges, defined in `data/cars.json`. A car changes how the drive looks and feels, never the score. Unlocks are worked out from the finished drives stored in the browser, so progress is per device.
@@ -125,7 +137,7 @@ shared/garage.ts         Cars and their unlock rules
 data/prompts.json        120 prompts
 data/cars.json           The ten garage cars
 src/                     The game: world, cars, garage, traffic, HUD, audio, settings, storage
-supabase/migrations/     Schema, RLS and RPC functions (two files, applied in order)
+supabase/migrations/     Schema, RLS and RPC functions (three files, applied in order)
 tests/                   Unit tests (Vitest)
 e2e/                     Browser tests in headless Chromium (Playwright)
 screenshots/             Saved by the Playwright run
@@ -173,7 +185,7 @@ Set these in `.env.local` for `vercel dev` and in the Vercel project settings fo
 ## Supabase setup
 
 1. Create a Supabase project.
-2. Apply both migrations in `supabase/migrations/`, in filename order: `20261210000000_late_night_drive.sql` (tables, RLS and scoring functions), then `20261211000000_daily_stats.sql` (the read-only daily stats function). Without the second one the game works but shows no stats. Either paste each file into the SQL editor, or with the Supabase CLI:
+2. Apply both migrations in `supabase/migrations/`, in filename order: `20261210000000_late_night_drive.sql` (tables, RLS and scoring functions), then `20261211000000_daily_stats.sql` (the read-only daily stats function), then `20261212000000_visitor_counts.sql` (the visitor counts table and the `daily_funnel` view). The game works without the last two; it just shows no stats and counts no visitors. Either paste each file into the SQL editor, or with the Supabase CLI:
 
    ```bash
    supabase link --project-ref <your-project-ref>

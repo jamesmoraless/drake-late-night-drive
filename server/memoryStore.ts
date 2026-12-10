@@ -14,6 +14,8 @@ export interface MemoryStore extends Store {
   /** Test helper: pretend `count` other drivers already gave this answer. */
   seed(date: string, promptId: string, canonicalAnswer: string, count: number, othersTotal?: number): void;
   judgeCalls: number;
+  /** Test helper: how many devices logged this event on this date. */
+  eventCount(date: string, event: string): number;
 }
 
 export function createMemoryStore(options: { rateLimit?: number } = {}): MemoryStore {
@@ -22,6 +24,7 @@ export function createMemoryStore(options: { rateLimit?: number } = {}): MemoryS
   const cache = new Map<string, Verdict>();
   const counts = new Map<string, number>();
   const totals = new Map<string, number>();
+  const events = new Set<string>();
   const submissions = new Map<string, StoredSubmission & { scored: boolean }>();
   const runs = new Map<string, { totalKm: number; answered: number }>();
 
@@ -41,6 +44,9 @@ export function createMemoryStore(options: { rateLimit?: number } = {}): MemoryS
 
   return {
     judgeCalls: 0,
+    eventCount(date, event) {
+      return [...events].filter((k) => k.startsWith(`${date}|`) && k.endsWith(`|${event}`)).length;
+    },
     seed(date, promptId, canonicalAnswer, count, othersTotal = count) {
       counts.set(`${date}|${promptId}|${canonicalAnswer}`, count);
       totals.set(`${date}|${promptId}`, (totals.get(`${date}|${promptId}`) ?? 0) + othersTotal);
@@ -92,6 +98,19 @@ export function createMemoryStore(options: { rateLimit?: number } = {}): MemoryS
     },
     async getRun(date, deviceId) {
       return summary(date, deviceId);
+    },
+    async recordEvent(date, deviceId, event) {
+      events.add(`${date}|${deviceId}|${event}`);
+    },
+    async getDayAnswers(date, promptIds) {
+      return promptIds.map((promptId) => {
+        const prefix = `${date}|${promptId}|`;
+        return {
+          promptId,
+          total: totals.get(`${date}|${promptId}`) ?? 0,
+          answers: [...counts.entries()].filter(([k]) => k.startsWith(prefix)).map(([k, count]) => ({ answer: k.slice(prefix.length), count })),
+        };
+      });
     },
     async getDayStats(date, deviceId) {
       const finished = [...runs.entries()].filter(([k, r]) => k.startsWith(`${date}|`) && r.answered >= 5);

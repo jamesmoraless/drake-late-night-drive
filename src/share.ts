@@ -27,13 +27,39 @@ function roadLine(totalKm: number): string {
   return `${line}🗼`;
 }
 
+export interface Challenge {
+  km: number;
+  /** Day number the challenger drove on. */
+  day: number;
+}
+
+/** A link back to the game that carries the distance to beat. */
+export function challengeUrl(base: string, date: string, totalKm: number): string {
+  return `${base}?beat=${totalKm.toFixed(2)}&day=${dayNumber(date)}`;
+}
+
+/** Reads a challenge out of a page URL's query string. Anything odd is ignored. */
+export function parseChallenge(search: string): Challenge | null {
+  const params = new URLSearchParams(search);
+  const beat = params.get('beat');
+  const dayText = params.get('day');
+  if (!beat || !dayText || !/^\d{1,2}(\.\d{1,2})?$/.test(beat) || !/^\d{1,5}$/.test(dayText)) return null;
+  const km = Number(beat);
+  const day = Number(dayText);
+  if (km < 0 || km > ROUTE_KM || day < 1) return null;
+  return { km, day };
+}
+
 export function shareText(date: string, tiers: Tier[], totalKm: number, url: string): string {
-  const place = landmarkAt(totalKm).name;
+  const landmark = landmarkAt(totalKm);
+  // One line of bragging (or the opposite) for the two endings.
+  const badge = landmark.key === 'cn-tower' ? ' · Views from the top' : totalKm < 1 ? ' · Walk of shame' : '';
   return [
     `Drake: Late Night Drive #${dayNumber(date)}`,
-    `${totalKm.toFixed(2)} km → ${place}`,
+    `${totalKm.toFixed(2)} km → ${landmark.name}${badge}`,
     tiers.map((t) => TIER_EMOJI[t]).join(''),
     roadLine(totalKm),
-    url,
+    `Think you know Drake better? Beat my ${totalKm.toFixed(2)} km:`,
+    challengeUrl(url, date, totalKm),
   ].join('\n');
 }

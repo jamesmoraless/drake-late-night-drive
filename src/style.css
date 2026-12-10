@@ -1484,3 +1484,109 @@ input:focus-visible {
     letter-spacing: 0.04em;
   }
 }
+
+/* A friend's distance to beat, from a shared link. */
+.dare {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: 2px dashed var(--pink);
+  font-size: 14px;
+  color: var(--cream);
+  text-align: center;
+}
+
+.results .dare {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.said-link {
+  display: block;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 6px;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--sodium);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid #2a2f4a;
+  cursor: pointer;
+}
+
+.said-link:hover,
+.said-link:focus-visible {
+  color: var(--cream);
+}
+
+.settings.said {
+  width: min(100%, 460px);
+}
+
+.said section {
+  margin-bottom: 10px;
+}
+
+.said h3 {
+  letter-spacing: 0.04em;
+  text-transform: none;
+  font-size: 13px;
+  color: var(--cream);
+}
+
+.said ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.said li {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 6px;
+  margin-bottom: 2px;
+  font-size: 13px;
+  background: #11142a;
+  overflow: hidden;
+}
+
+/* The bar behind each answer is its share of the drivers. */
+.said li i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #333a63;
+}
+
+.said li.you i {
+  background: #2f6b46;
+}
+
+.said li span {
+  position: relative;
+}
+
+.said li .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.said li.you .name {
+  font-weight: 700;
+}
+
+.said li .count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+
+.said .fineprint {
+  margin-top: 3px !important;
+  text-align: left;
+}

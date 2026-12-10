@@ -5,7 +5,7 @@
 import { LAUNCH_DATE, dayIndex, isDateString, pickDaily, torontoDate, PROMPTS_PER_DAY } from '../shared/daily.js';
 import { MAX_ANSWER_LENGTH, answerKey, cleanAnswer } from '../shared/normalize.js';
 import { blendPopularity, distanceForPopularity, popularityPercent } from '../shared/rarity.js';
-import type { DayStats, PromptRecord, RunSummary, SubmitError, SubmitResponse } from '../shared/types.js';
+import type { DayStats, EventName, PromptRecord, RunSummary, SubmitError, SubmitResponse } from '../shared/types.js';
 
 export interface Verdict {
   valid: boolean;
@@ -57,6 +57,10 @@ export interface Store {
   getRun(date: string, deviceId: string): Promise<RunSummary | null>;
   /** Today's field for the results card. Optional: a store without it just shows no stats. */
   getDayStats?(date: string, deviceId: string): Promise<DayStats | null>;
+  /** Counts a funnel step once per device per day. */
+  recordEvent?(date: string, deviceId: string, event: EventName): Promise<void>;
+  /** Valid answers and their counts for each of a day's prompts. */
+  getDayAnswers?(date: string, promptIds: string[]): Promise<{ promptId: string; total: number; answers: { answer: string; count: number }[] }[]>;
 }
 
 export type Judge = (prompt: PromptRecord, answer: string) => Promise<Verdict>;

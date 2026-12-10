@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import publicPrompts from 'virtual:prompts';
-import { msUntilNextToronto, pickDaily, torontoDate } from '../shared/daily';
+import { dayNumber, msUntilNextToronto, pickDaily, torontoDate } from '../shared/daily';
 import { CARS, DEFAULT_CAR_ID, carById, driveTimeScale, garageStats, isUnlocked, type DaySummary } from '../shared/garage';
 import { tierFor, type Tier } from '../shared/rarity';
 import { ROUTE_KM, clampToRoute, landmarkAt } from '../shared/route';
 import type { DayStats, PublicPrompt } from '../shared/types';
-import { SubmitFailure, submitAnswer } from './api';
+import { SubmitFailure, fetchAnswers, submitAnswer, track } from './api';
 import { Radio } from './audio';
-import { shareText } from './share';
+import { parseChallenge, shareText } from './share';
 import {
   deviceId,
   loadAllDays,
+  loadChallenge,
+  saveChallenge,
   loadCar,
   loadDay,
   loadMuted,
@@ -108,6 +110,19 @@ function boot(): void {
 
   // --- State ---------------------------------------------------------------
   const today = torontoDate();
+  // Arrived through a friend's "beat my drive" link? Remember it, then tidy the address bar.
+  const linked = parseChallenge(location.search);
+  if (linked) {
+    saveChallenge(linked);
+    track('challenge', deviceId());
+    try {
+      history.replaceState(null, '', location.pathname);
+    } catch {
+      /* the address just keeps its query */
+    }
+  }
+  const challenge = loadChallenge();
+  track('visit', deviceId());
   let phase: Phase = 'title';
   let session: Session = {
     archive: false,
@@ -156,6 +171,13 @@ function boot(): void {
         finishedPlayers: session.finishedPlayers,
         stats: session.stats,
         shareText: shareText(session.date, tiers(), total, `${location.origin}${location.pathname}`),
+        // A friend's distance only counts as a challenge on the day they drove it: other days have other prompts.
+        challengeKm: !session.archive && challenge && challenge.day === dayNumber(session.date) ? challenge.km : null,
+        onShared: () => track('share', deviceId()),
+        loadAnswers: () => {
+          track('answers', deviceId());
+          return fetchAnswers(session.date, deviceId());
+        },
         msUntilNext: () => msUntilNextToronto(),
       },
       { onArchive: openArchive, onToday: () => startDaily(), onHome: () => showTitle() },
@@ -171,6 +193,7 @@ function boot(): void {
     phase = 'finish';
     ui.hidePrompt(tiers(), session.prompts.length);
     persist(true);
+    if (!session.archive) track('finish', deviceId());
     radio.finish();
     const towerRun = landmarkAt(carKm).key === 'cn-tower';
     const shameRun = carKm < SHAME_KM;
@@ -216,6 +239,7 @@ function boot(): void {
 
   const startDaily = () => {
     radio.start(muted);
+    track('start', deviceId());
     const saved = loadDay(today);
     session = {
       archive: false,
@@ -250,6 +274,7 @@ function boot(): void {
       played: Boolean(saved?.done),
       inProgress: Boolean(saved && saved.answers.length > 0 && !saved.done),
       carName: carRecord.name,
+      challenge: challenge && !saved?.done ? { km: challenge.km, today: challenge.day === dayNumber(today) } : null,
       onStart: startDaily,
       onArchive: openArchive,
       onGarage: openGarage,

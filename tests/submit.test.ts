@@ -4,6 +4,7 @@ import { pickDaily } from '../shared/daily';
 import { answerKey, cleanAnswer } from '../shared/normalize';
 import type { PromptRecord, SubmitError, SubmitResponse } from '../shared/types';
 import handler from '../api/submit';
+import { handleAnswers, handleEvent } from '../server/extras';
 import { handleSubmit, type Judge } from '../server/handler';
 import { JUDGE_MODEL, buildJudgeRequest, buildResearchRequest, createJudge, parseResearchVerdict } from '../server/judge';
 import { createExampleJudge, createMemoryStore } from '../server/memoryStore';
@@ -320,5 +321,65 @@ describe('Claude judge request', () => {
     expect(parseResearchVerdict('```json\n{"valid": false, "canonical_answer": "Nobody", "baseline_obviousness": 0}\n```')?.valid).toBe(false);
     expect(parseResearchVerdict('I could not decide.')).toBeNull();
     expect(parseResearchVerdict('{"valid": "yes"}')).toBeNull();
+  });
+
+  describe('visitor counts', () => {
+    it('counts each step once per device per day and rejects unknown events', async () => {
+      const { store } = setup();
+      const send = (event: unknown, id = device(1)) => handleEvent({ event, deviceId: id }, 'ip-1', { prompts, store, now });
+      expect((await send('visit')).status).toBe(200);
+      expect((await send('visit')).status).toBe(200);
+      expect((await send('visit', device(2))).status).toBe(200);
+      expect((await send('finish')).status).toBe(200);
+      expect(store.eventCount(DATE, 'visit')).toBe(2);
+      expect(store.eventCount(DATE, 'finish')).toBe(1);
+      expect((await send('drop table')).status).toBe(400);
+      expect((await handleEvent({ event: 'visit', deviceId: 'x' }, 'ip-1', { prompts, store, now })).status).toBe(400);
+    });
+
+    it('still says ok when the counter is broken', async () => {
+      const { store } = setup();
+      store.recordEvent = async () => {
+        throw new Error('relation device_events does not exist');
+      };
+      expect((await handleEvent({ event: 'visit', deviceId: device(1) }, 'ip-1', { prompts, store, now })).status).toBe(200);
+    });
+  });
+
+  describe('what everyone said', () => {
+    const ask = (store: ReturnType<typeof setup>['store'], date: string, id: string) =>
+      handleAnswers({ date, deviceId: id }, 'ip-9', { prompts, store, now });
+
+    it('hides today\'s answers until the device has finished', async () => {
+      const { store, submit } = setup();
+      expect((await ask(store, DATE, device(1))).status).toBe(403);
+      for (const p of today.slice(0, 4)) await submit({ date: DATE, promptId: p.id, answer: p.example_valid_answers[0]!, deviceId: device(1) });
+      expect((await ask(store, DATE, device(1))).status).toBe(403);
+      await submit({ date: DATE, promptId: today[4]!.id, answer: today[4]!.example_valid_answers[0]!, deviceId: device(1) });
+      expect((await ask(store, DATE, device(1))).status).toBe(200);
+      expect((await ask(store, DATE, device(2))).status).toBe(403);
+    });
+
+    it('lists the most said answers first, with the rarest called out', async () => {
+      const { store, submit } = setup();
+      const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+      names.forEach((name, i) => store.seed(DATE, prompt.id, name, 10 - i));
+      for (const p of today) await submit({ date: DATE, promptId: p.id, answer: p.example_valid_answers[0]!, deviceId: device(1) });
+      const result = await ask(store, DATE, device(1));
+      const first = (result.body as import('../shared/types').DayAnswers).prompts[0]!;
+      expect(first.promptId).toBe(prompt.id);
+      expect(first.top.map((a) => a.answer)).toEqual(['A', 'B', 'C', 'D', 'E']);
+      expect(first.top[0]!.count).toBe(10);
+      expect(first.top[0]!.pct).toBe(Math.round((10 / first.total) * 100));
+      expect(first.rarest?.count).toBe(1);
+      expect(first.distinct).toBe(8);
+    });
+
+    it('opens past days to everyone and refuses future ones', async () => {
+      const { store } = setup();
+      expect((await ask(store, '2026-12-05', device(3))).status).toBe(200);
+      expect((await ask(store, '2026-12-25', device(3))).status).toBe(400);
+      expect((await ask(store, '2026-11-01', device(3))).status).toBe(400);
+    });
   });
 });

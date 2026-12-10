@@ -169,6 +169,27 @@ export function createSupabaseStore(url: string, serviceRoleKey: string): Store 
       return toRun(rows?.[0]);
     },
 
+    async recordEvent(date, deviceId, event): Promise<void> {
+      check(
+        await db.from('device_events').upsert({ date, device_id: deviceId, event }, { onConflict: 'date,device_id,event', ignoreDuplicates: true }),
+        'device_events upsert',
+      );
+    },
+
+    async getDayAnswers(date, promptIds) {
+      const [answers, totals] = await Promise.all([
+        db.from('answer_counts').select('prompt_id, canonical_answer, count').eq('date', date).in('prompt_id', promptIds).order('count', { ascending: false }).limit(2000),
+        db.from('prompt_totals').select('prompt_id, total').eq('date', date).in('prompt_id', promptIds),
+      ]);
+      const answerRows = (check(answers, 'answer_counts read') ?? []) as { prompt_id: string; canonical_answer: string; count: number }[];
+      const totalRows = (check(totals, 'prompt_totals read') ?? []) as { prompt_id: string; total: number }[];
+      return promptIds.map((promptId) => ({
+        promptId,
+        total: Number(totalRows.find((row) => row.prompt_id === promptId)?.total ?? 0),
+        answers: answerRows.filter((row) => row.prompt_id === promptId).map((row) => ({ answer: row.canonical_answer, count: Number(row.count) })),
+      }));
+    },
+
     async getDayStats(date, deviceId): Promise<DayStats | null> {
       const rows = check(
         await db.rpc('get_day_stats', { p_date: date, p_device_id: deviceId, p_tower_km: TOWER_KM }),
