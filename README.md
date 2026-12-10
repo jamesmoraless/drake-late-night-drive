@@ -28,6 +28,10 @@ An unofficial fan-made trivia game. Not affiliated with or endorsed by Drake, OV
 | --- | --- |
 | ![Upset Hyper on the road](screenshots/17-driving-upset-hyper.png) | ![Settings](screenshots/18-settings.png) |
 
+| Tower ending: the two-step | Tower ending: the leap |
+| --- | --- |
+| ![Dance](screenshots/19-tower-ceremony-dance.png) | ![Leap](screenshots/20-tower-ceremony-leap.png) |
+
 | Drake station (Spotify embed) | Archive |
 | --- | --- |
 | ![Drake station](screenshots/13-drake-station-spotify.png) | ![Archive](screenshots/10-archive.png) |
@@ -57,7 +61,7 @@ The tier ladder is shown on the title screen and after every answer.
 | Obvious | 30% or more | 0.21 to 0.58 km |
 | Stalled | Not valid | 0 km |
 
-The CN Tower is at 7.4 km. Three rare answers and two solid ones get there. The road runs on to 8 km.
+The CN Tower is at 7.4 km. Three rare answers and two solid ones get there. Make it and the driver gets out, does a two-step, leaps to the top of the tower and takes a seat. The road runs on to 8 km.
 
 ### Garage
 

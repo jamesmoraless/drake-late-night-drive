@@ -25,6 +25,7 @@ import {
 import './style.css';
 import { UI } from './ui';
 import { buildCar } from './world/car';
+import { CEREMONY, buildDriver } from './world/driver';
 import { buildGarage } from './world/garage';
 import { PLAYER_LANE_X, UNITS_PER_KM, zOfKm } from './world/materials';
 import { buildTraffic } from './world/traffic';
@@ -73,6 +74,10 @@ function boot(): void {
   const camera = new THREE.PerspectiveCamera(62, 1, 0.5, 9000);
   const world = buildWorld(scene);
   const garage = buildGarage();
+  const driver = buildDriver();
+  scene.add(driver.group);
+  /** When the tower ceremony began, or null if it is not playing (then he is simply seated). */
+  let ceremonyStart: number | null = null;
 
   // --- Garage: which cars this browser has unlocked ------------------------
   const toSummary = (day: DayState): DaySummary => ({
@@ -161,8 +166,28 @@ function boot(): void {
     ui.hidePrompt(tiers(), session.prompts.length);
     persist(true);
     radio.finish();
-    await sleep(4200);
-    showResults();
+    if (landmarkAt(carKm).key !== 'cn-tower') {
+      await sleep(4200);
+      showResults();
+      return;
+    }
+    // Made it to the tower: the driver gets out, dances, and takes his seat at the top.
+    ceremonyStart = performance.now() / 1000;
+    const run = ceremonyStart;
+    const cue = async (at: number, action: () => void) => {
+      await sleep(at * 1000 - (performance.now() / 1000 - run) * 1000);
+      if (ceremonyStart === run && phase === 'finish') action();
+    };
+    await cue(CEREMONY.out, () => ui.toast('Hold on. He is getting out.'));
+    await cue(CEREMONY.crouch, () => {
+      radio.rare();
+      ui.toast('Going up.');
+    });
+    await cue(CEREMONY.land, () => {
+      radio.valid();
+      ui.toast('Views.');
+    });
+    await cue(CEREMONY.total, () => showResults());
   };
 
   const startDaily = () => {
@@ -178,6 +203,7 @@ function boot(): void {
     };
     carKm = sumKm(session.answers);
     drive = null;
+    ceremonyStart = null;
     if (saved?.done || session.answers.length >= session.prompts.length) showResults();
     else nextPrompt();
   };
@@ -388,11 +414,20 @@ function boot(): void {
     // Camera.
     const shake = settings.speedEffects ? boost * 0.07 : 0;
     const atTower = landmarkAt(carKm).key === 'cn-tower';
-    if ((phase === 'finish' || phase === 'results') && atTower) {
+    const ending = (phase === 'finish' || phase === 'results') && atTower;
+    const ceremonyTime = !ending ? null : ceremonyStart === null ? Infinity : now - ceremonyStart;
+    const driverLook = driver.update(now, ceremonyTime, car.group.position);
+    if (ending && driverLook && ceremonyTime !== null && ceremonyTime < CEREMONY.land) {
+      // Follow him: close on the dance, then pull back and up for the leap.
+      const leaping = ceremonyTime > CEREMONY.crouch;
+      wantPosition.set(PLAYER_LANE_X + (leaping ? 6.5 : -3.6), leaping ? 1.3 : 1.5, carZ + (leaping ? 11 : 6.2));
+      wantTarget.copy(driverLook);
+      fov += ((portrait ? 80 : leaping ? 70 : 52) - fov) * Math.min(1, dt * 2.5);
+    } else if (ending) {
       // Low and close, looking up: the tower fills the frame.
       wantPosition.set(PLAYER_LANE_X + 5.2, 1.5, carZ + 8.5);
       const reach = Math.hypot(TOWER_POSITION.x - wantPosition.x, TOWER_POSITION.z - wantPosition.z);
-      const lift = Math.min(portrait ? 120 : 96, Math.max(52, reach * 0.5));
+      const lift = Math.min(portrait ? 140 : 126, Math.max(52, reach * 0.63));
       wantTarget.set(TOWER_POSITION.x + (portrait ? 0 : reach * 0.18), lift, TOWER_POSITION.z);
       fov += ((portrait ? 86 : 74) - fov) * Math.min(1, dt * 1.5);
     } else if (phase === 'finish' || phase === 'results') {
@@ -416,7 +451,7 @@ function boot(): void {
     }
     const follow = first ? 1 : Math.min(1, dt * (phase === 'driving' ? 9 : 2.2));
     cameraPosition.lerp(wantPosition, follow);
-    cameraTarget.lerp(wantTarget, first ? 1 : Math.min(1, dt * 2.2));
+    cameraTarget.lerp(wantTarget, first ? 1 : Math.min(1, dt * (ending && ceremonyStart !== null ? 4.5 : 2.2)));
     // Along the road the camera is locked to the car: at burst speed a lagging
     // camera or look-target would end up behind it and face the wrong way.
     if (phase !== 'finish' && phase !== 'results') {
@@ -448,6 +483,9 @@ function boot(): void {
       },
       get km() {
         return carKm;
+      },
+      get ceremony() {
+        return ceremonyStart !== null;
       },
       get car() {
         return car.id;

@@ -154,7 +154,12 @@ test('plays a full day from Humber Bay to the CN Tower', async ({ page, context 
   const finalKm = await km(page);
   expect(finalKm).toBeCloseTo(expectedTotal, 2);
   expect(finalKm).toBeGreaterThan(7.4);
-  await page.waitForTimeout(3300);
+  // The tower ceremony: he gets out and dances, leaps, and ends up seated on top.
+  await page.waitForTimeout(2000);
+  await page.screenshot({ path: `${SHOTS}/19-tower-ceremony-dance.png` });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${SHOTS}/20-tower-ceremony-leap.png` });
+  await page.waitForTimeout(4200);
   await page.screenshot({ path: `${SHOTS}/08-cn-tower-finish.png` });
 
   // --- Results ------------------------------------------------------------
