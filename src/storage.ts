@@ -4,6 +4,7 @@
  * so the game still plays for the session.
  */
 import type { Tier } from '../shared/rarity';
+import type { DayStats } from '../shared/types';
 
 const PREFIX = 'lnd:';
 const memory = new Map<string, string>();
@@ -53,6 +54,8 @@ export interface DayState {
   done: boolean;
   percentile: number | null;
   finishedPlayers: number;
+  /** Today's field as it stood when this drive finished. */
+  stats?: DayStats | null;
 }
 
 function randomId(): string {

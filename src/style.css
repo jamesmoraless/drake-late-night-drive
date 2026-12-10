@@ -817,6 +817,130 @@ input:focus-visible {
   color: var(--green);
 }
 
+.field {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 2px solid #2a2f4a;
+}
+
+.field .facts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.field .facts b,
+.field .facts span {
+  display: block;
+}
+
+.field .facts b {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.field .facts span {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.field .chart-title {
+  margin-top: 8px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.field .curve {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.field .curve .bar {
+  fill: #5d6591;
+}
+
+.field .curve .bar:hover {
+  fill: #8a93c4;
+}
+
+.field .curve .bar.mine {
+  fill: var(--green);
+}
+
+.field .curve .bell {
+  fill: none;
+  stroke: var(--sodium);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.field .curve .mean {
+  stroke: var(--sodium);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.7;
+}
+
+.field .curve .axis {
+  stroke: var(--dim);
+  stroke-width: 1;
+}
+
+.field .curve .you {
+  stroke: var(--cream);
+  stroke-width: 2;
+}
+
+.field .curve .tick,
+.field .curve .you-label {
+  font-family: var(--body);
+  font-size: 9px;
+  fill: var(--dim);
+}
+
+.field .curve .you-label {
+  fill: var(--cream);
+  font-weight: 700;
+  font-size: 10px;
+}
+
+.field .key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 10px;
+  color: var(--dim);
+}
+
+.field .key i {
+  display: inline-block;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+.field .key i.bars {
+  width: 9px;
+  height: 9px;
+  background: #5d6591;
+}
+
+.field .key i.line {
+  width: 14px;
+  height: 2px;
+  background: var(--sodium);
+}
+
+.field .sigma {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--cream);
+}
+
 .results ol {
   list-style: none;
   margin: 10px 0;
@@ -829,9 +953,14 @@ input:focus-visible {
   grid-template-columns: 14px 1fr auto;
   gap: 8px;
   align-items: center;
-  padding: 4px 0;
+  padding: 2px 0;
   border-bottom: 2px solid #2a2f4a;
   font-size: 13px;
+  min-width: 0;
+}
+
+.results li > span:not(.k) {
+  min-width: 0;
 }
 
 .results li i {
@@ -852,7 +981,9 @@ input:focus-visible {
   font-weight: 500;
   font-size: 11px;
   color: var(--dim);
-  white-space: normal;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .results li .k {
@@ -862,19 +993,19 @@ input:focus-visible {
 }
 
 .results pre {
-  margin: 0 0 12px;
-  padding: 8px;
+  margin: 0 0 8px;
+  padding: 6px 8px;
   background: #11142a;
   border: 2px dashed var(--dim);
   font-family: var(--body);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.35;
   white-space: pre-wrap;
   user-select: all;
 }
 
 .results .next {
-  margin-top: 12px;
+  margin-top: 6px;
   text-align: center;
   font-size: 12px;
   letter-spacing: 0.12em;
@@ -883,9 +1014,10 @@ input:focus-visible {
 }
 
 .results .next b {
-  display: block;
+  display: inline;
+  margin-left: 8px;
   font-weight: 700;
-  font-size: 26px;
+  font-size: 16px;
   color: var(--cream);
   letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;

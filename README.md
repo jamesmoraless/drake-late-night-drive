@@ -50,7 +50,7 @@ Every screenshot is saved by the Playwright run (`npm run e2e`).
 
 1. The car idles at Humber Bay. A prompt appears with a text box. You give one answer.
 2. The answer is checked for validity, then the rarity is revealed ("12% of drivers said this"), then the car drives a distance based on that rarity. Rare answers get a speed burst.
-3. After prompt 5 you see your final distance, where you ended up on the route, your percentile against today's drivers, a copyable share string and a countdown to tomorrow's prompts.
+3. After prompt 5 you see your final distance, where you ended up on the route, your rank and percentile against today's drivers, today's average and best, a chart of where everyone finished with a bell curve and your position on it, a copyable share string and a countdown to tomorrow's prompts.
 4. One play per day, tracked with localStorage and an anonymous device id. Archive mode replays past days without scoring.
 
 ### Rarity tiers
@@ -155,7 +155,7 @@ Set these in `.env.local` for `vercel dev` and in the Vercel project settings fo
 ## Supabase setup
 
 1. Create a Supabase project.
-2. Apply the migration in `supabase/migrations/`. Either paste it into the SQL editor, or with the Supabase CLI:
+2. Apply the migrations in `supabase/migrations/`, in filename order. The second one (`..._daily_stats.sql`) adds the daily stats function; without it the game works but shows no stats. Either paste it into the SQL editor, or with the Supabase CLI:
 
    ```bash
    supabase link --project-ref <your-project-ref>

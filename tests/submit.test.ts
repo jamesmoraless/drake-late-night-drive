@@ -177,6 +177,43 @@ describe('POST /api/submit', () => {
     expect(calls()).toBe(1);
   });
 
+  it('sends the day\'s stats with the fifth answer, and not before', async () => {
+    const { store, submit } = setup();
+    const todays = pickDaily(DATE, prompts);
+    // Four other drivers finish first, at 5 x 0.3, 0.6, 0.9 and 1.2 km.
+    for (let other = 0; other < 4; other++) {
+      for (const p of todays) {
+        await store.recordAnswer({ date: DATE, promptId: p.id, deviceId: device(50 + other), valid: true, canonicalAnswer: `x${other}` });
+        await store.recordResult({ date: DATE, promptId: p.id, deviceId: device(50 + other), popularity: 0.5, distanceKm: 0.3 * (other + 1) });
+      }
+    }
+    let last;
+    for (const [i, p] of todays.entries()) {
+      last = ok(await submit({ date: DATE, promptId: p.id, answer: p.example_valid_answers[0]!, deviceId: device(1) }));
+      if (i < 4) expect(last.run?.stats).toBeUndefined();
+    }
+    const stats = last!.run!.stats!;
+    expect(stats.finished).toBe(5);
+    expect(stats.histogram).toHaveLength(16);
+    expect(stats.histogram.reduce((a, b) => a + b, 0)).toBe(5);
+    expect(stats.rank).toBeGreaterThanOrEqual(1);
+    expect(stats.rank).toBeLessThanOrEqual(5);
+    expect(stats.bestKm).toBeGreaterThanOrEqual(6);
+    expect(stats.sdKm).toBeGreaterThan(0);
+  });
+
+  it('still answers when the stats lookup fails', async () => {
+    const { store, submit } = setup();
+    store.getDayStats = async () => {
+      throw new Error('function get_day_stats does not exist');
+    };
+    const todays = pickDaily(DATE, prompts);
+    let last;
+    for (const p of todays) last = ok(await submit({ date: DATE, promptId: p.id, answer: p.example_valid_answers[0]!, deviceId: device(1) }));
+    expect(last!.valid).toBe(true);
+    expect(last!.run!.stats).toBeNull();
+  });
+
   it('clamps whatever the model returns', async () => {
     const wild: Judge = async () => ({ valid: true, canonicalAnswer: '  Take   Care ', baselineObviousness: 900 });
     const { submit } = setup(wild);

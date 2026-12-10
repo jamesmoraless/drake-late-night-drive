@@ -32,7 +32,26 @@ export interface RunSummary {
   /** 0-100: share of today's finished drivers you went further than. Null until you finish or if you're first. */
   percentile: number | null;
   finishedPlayers: number;
+  /** Today's field, sent once the run is finished. Null if unavailable. */
+  stats?: DayStats | null;
 }
+
+/** How today's finished drivers did. Distances are capped at the 8 km route. */
+export interface DayStats {
+  finished: number;
+  /** 1 = furthest today. Ties share a rank. */
+  rank: number;
+  averageKm: number;
+  /** Standard deviation of the finished drivers' distances. */
+  sdKm: number;
+  bestKm: number;
+  reachedTower: number;
+  /** Drivers per 0.5 km bucket, from 0 to 8 km (16 buckets). */
+  histogram: number[];
+}
+
+export const STATS_BUCKETS = 16;
+export const STATS_BUCKET_KM = 0.5;
 
 export interface SubmitResponse {
   valid: boolean;

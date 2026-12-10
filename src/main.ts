@@ -4,7 +4,7 @@ import { msUntilNextToronto, pickDaily, torontoDate } from '../shared/daily';
 import { CARS, DEFAULT_CAR_ID, carById, driveTimeScale, garageStats, isUnlocked, type DaySummary } from '../shared/garage';
 import { tierFor, type Tier } from '../shared/rarity';
 import { ROUTE_KM, clampToRoute, landmarkAt } from '../shared/route';
-import type { PublicPrompt } from '../shared/types';
+import type { DayStats, PublicPrompt } from '../shared/types';
 import { SubmitFailure, submitAnswer } from './api';
 import { Radio } from './audio';
 import { shareText } from './share';
@@ -40,6 +40,7 @@ interface Session {
   answers: AnswerRecord[];
   percentile: number | null;
   finishedPlayers: number;
+  stats: DayStats | null;
 }
 
 interface Drive {
@@ -115,6 +116,7 @@ function boot(): void {
     answers: [],
     percentile: null,
     finishedPlayers: 0,
+    stats: null,
   };
   let carKm = 0;
   let speed = 0; // world units per second
@@ -134,6 +136,7 @@ function boot(): void {
       done,
       percentile: session.percentile,
       finishedPlayers: session.finishedPlayers,
+      stats: session.stats,
     };
     saveDay(state);
   };
@@ -151,6 +154,7 @@ function boot(): void {
         totalKm: total,
         percentile: session.percentile,
         finishedPlayers: session.finishedPlayers,
+        stats: session.stats,
         shareText: shareText(session.date, tiers(), total, `${location.origin}${location.pathname}`),
         msUntilNext: () => msUntilNextToronto(),
       },
@@ -220,6 +224,7 @@ function boot(): void {
       answers: saved?.answers ?? [],
       percentile: saved?.percentile ?? null,
       finishedPlayers: saved?.finishedPlayers ?? 0,
+      stats: saved?.stats ?? null,
     };
     carKm = sumKm(session.answers);
     drive = null;
@@ -230,7 +235,7 @@ function boot(): void {
 
   const startArchive = (date: string) => {
     radio.start(muted);
-    session = { archive: true, date, prompts: pickDaily(date, publicPrompts), answers: [], percentile: null, finishedPlayers: 0 };
+    session = { archive: true, date, prompts: pickDaily(date, publicPrompts), answers: [], percentile: null, finishedPlayers: 0, stats: null };
     carKm = 0;
     drive = null;
     nextPrompt();
@@ -324,6 +329,7 @@ function boot(): void {
     if (result.run) {
       session.percentile = result.run.percentile;
       session.finishedPlayers = result.run.finishedPlayers;
+      if (result.run.stats) session.stats = result.run.stats;
     }
     persist(false);
 

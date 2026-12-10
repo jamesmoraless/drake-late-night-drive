@@ -2,6 +2,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunSummary } from '../shared/types.js';
 import type { AnswerCounts, Store, StoredSubmission, Verdict } from './handler.js';
+import { LANDMARKS } from '../shared/route.js';
+import { STATS_BUCKETS, type DayStats } from '../shared/types.js';
 
 export const RATE_LIMIT_WINDOW_SECONDS = 60;
 export const RATE_LIMIT_MAX_REQUESTS = 30;
@@ -9,6 +11,18 @@ export const RATE_LIMIT_MAX_REQUESTS = 30;
 function check<T>(result: { data: T; error: { message: string } | null }, what: string): T {
   if (result.error) throw new Error(`Supabase ${what} failed: ${result.error.message}`);
   return result.data;
+}
+
+const TOWER_KM = LANDMARKS.find((landmark) => landmark.key === 'cn-tower')!.km;
+
+interface StatsRow {
+  finished: number;
+  player_rank: number;
+  average_km: number;
+  sd_km: number;
+  best_km: number;
+  reached_tower: number;
+  histogram: number[] | null;
 }
 
 interface RunRow {
@@ -153,6 +167,25 @@ export function createSupabaseStore(url: string, serviceRoleKey: string): Store 
         | RunRow[]
         | null;
       return toRun(rows?.[0]);
+    },
+
+    async getDayStats(date, deviceId): Promise<DayStats | null> {
+      const rows = check(
+        await db.rpc('get_day_stats', { p_date: date, p_device_id: deviceId, p_tower_km: TOWER_KM }),
+        'get_day_stats',
+      ) as StatsRow[] | null;
+      const row = rows?.[0];
+      if (!row || !Number(row.finished)) return null;
+      const histogram = Array.from({ length: STATS_BUCKETS }, (_, i) => Number(row.histogram?.[i] ?? 0));
+      return {
+        finished: Number(row.finished),
+        rank: Number(row.player_rank),
+        averageKm: Number(row.average_km),
+        sdKm: Number(row.sd_km),
+        bestKm: Number(row.best_km),
+        reachedTower: Number(row.reached_tower),
+        histogram,
+      };
     },
   };
 }

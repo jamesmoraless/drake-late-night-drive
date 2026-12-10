@@ -3,7 +3,7 @@ import { addDays, dayIndex, dayNumber } from '../shared/daily';
 import { isUnlocked, unlockProgress, type CarRecord, type GarageStats } from '../shared/garage';
 import { tierLadder, type Tier } from '../shared/rarity';
 import { LANDMARKS, ROUTE_KM, landmarkAt } from '../shared/route';
-import type { PublicPrompt } from '../shared/types';
+import { STATS_BUCKET_KM, type DayStats, PublicPrompt } from '../shared/types';
 import { createMinimap } from './minimap';
 import { TIER_LABEL } from './share';
 import type { AnswerRecord, Settings } from './storage';
@@ -48,6 +48,100 @@ const STATION_TRACK = 'Humber Haze · lo-fi after dark';
 /** Spotify's official embed of its "This Is Drake" playlist. Audio is streamed by Spotify, not hosted here. */
 const SPOTIFY_EMBED = 'https://open.spotify.com/embed/playlist/37i9dQZF1DX7QOv5kjbU68?theme=0';
 
+const SVG = 'http://www.w3.org/2000/svg';
+function svg(tag: string, attributes: Record<string, string | number>, text?: string): SVGElement {
+  const node = document.createElementNS(SVG, tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/**
+ * Today's field: rank and averages, then a histogram of where the finished
+ * drivers ended up, with a bell curve drawn from their average and spread and
+ * a marker for this drive.
+ */
+function fieldStats(stats: DayStats, myKm: number): HTMLElement {
+  const box = el('div', 'field');
+  box.dataset.testid = 'field-stats';
+  const facts = el('div', 'facts');
+  const fact = (value: string, label: string) => {
+    const item = el('div');
+    item.append(el('b', '', value), el('span', '', label));
+    facts.append(item);
+  };
+  fact(`#${stats.rank.toLocaleString()}`, `of ${stats.finished.toLocaleString()}`);
+  fact(`${stats.averageKm.toFixed(2)} km`, 'average');
+  fact(`${stats.bestKm.toFixed(2)} km`, 'best today');
+  fact(stats.reachedTower.toLocaleString(), 'reached the tower');
+  box.append(facts);
+
+  const W = 340;
+  const H = 118;
+  const left = 6;
+  const right = W - 6;
+  const base = H - 20;
+  const top = 22;
+  const xOf = (km: number) => left + (Math.min(8, Math.max(0, km)) / 8) * (right - left);
+  const enough = stats.finished >= 5 && stats.sdKm >= 0.05;
+  const pdf = (km: number) => Math.exp(-0.5 * ((km - stats.averageKm) / stats.sdKm) ** 2) / (stats.sdKm * Math.sqrt(2 * Math.PI));
+  // Expected drivers per bucket under the bell curve, on the same scale as the bars.
+  const bell = (km: number) => stats.finished * STATS_BUCKET_KM * pdf(km);
+  const peak = Math.max(1, ...stats.histogram, enough ? bell(stats.averageKm) : 0);
+  const yOf = (count: number) => base - (count / peak) * (base - top);
+  const myBucket = Math.min(stats.histogram.length - 1, Math.floor(Math.min(8, myKm) / STATS_BUCKET_KM));
+
+  const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', class: 'curve' });
+  const z = enough ? (Math.min(8, myKm) - stats.averageKm) / stats.sdKm : null;
+  const zText =
+    z === null
+      ? ''
+      : Math.abs(z) < 0.05
+        ? 'Right on today\u2019s average.'
+        : `${Math.abs(z).toFixed(1)} standard deviations ${z > 0 ? 'above' : 'below'} today\u2019s average.`;
+  chart.setAttribute('aria-label', `Finished drivers by distance, in half-kilometre steps from 0 to 8 km. You drove ${myKm.toFixed(2)} km. ${zText}`);
+  stats.histogram.forEach((count, i) => {
+    const x = xOf(i * STATS_BUCKET_KM) + 1;
+    const width = xOf((i + 1) * STATS_BUCKET_KM) - xOf(i * STATS_BUCKET_KM) - 2;
+    const y = count > 0 ? Math.min(yOf(count), base - 2) : base;
+    const bar = svg('rect', { x, y, width, height: base - y, class: i === myBucket ? 'bar mine' : 'bar' });
+    const from = (i * STATS_BUCKET_KM).toFixed(1);
+    const to = ((i + 1) * STATS_BUCKET_KM).toFixed(1);
+    bar.append(svg('title', {}, `${from} to ${to} km: ${count.toLocaleString()} ${count === 1 ? 'driver' : 'drivers'}`));
+    chart.append(bar);
+  });
+  if (enough) {
+    let d = '';
+    for (let i = 0; i <= 64; i++) {
+      const km = (i / 64) * 8;
+      d += `${i ? 'L' : 'M'}${xOf(km).toFixed(1)} ${yOf(bell(km)).toFixed(1)}`;
+    }
+    chart.append(svg('path', { d, class: 'bell' }));
+    chart.append(svg('line', { x1: xOf(stats.averageKm), x2: xOf(stats.averageKm), y1: top, y2: base, class: 'mean' }));
+  }
+  chart.append(svg('line', { x1: left, x2: right, y1: base, y2: base, class: 'axis' }));
+  for (const km of [0, 2, 4, 6, 8]) {
+    chart.append(svg('text', { x: xOf(km), y: H - 6, class: 'tick', 'text-anchor': km === 0 ? 'start' : km === 8 ? 'end' : 'middle' }, `${km} km`));
+  }
+  const mx = xOf(myKm);
+  chart.append(svg('line', { x1: mx, x2: mx, y1: 12, y2: base, class: 'you' }));
+  chart.append(svg('text', { x: mx, y: 9, class: 'you-label', 'text-anchor': mx > W - 40 ? 'end' : mx < 40 ? 'start' : 'middle' }, 'You'));
+  box.append(el('div', 'chart-title', 'Today\u2019s finished drivers by distance'), chart);
+  const key = el('div', 'key');
+  const keyItem = (className: string, label: string) => {
+    const item = el('span');
+    item.append(el('i', className), document.createTextNode(label));
+    key.append(item);
+  };
+  keyItem('bars', 'Drivers');
+  if (enough) keyItem('line', 'Bell curve from the average and spread');
+  box.append(key);
+  box.append(
+    el('div', 'sigma', enough ? `You: ${zText}` : 'The bell curve appears once at least five drivers have finished.'),
+  );
+  return box;
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 export interface ResultsView {
@@ -58,6 +152,7 @@ export interface ResultsView {
   totalKm: number;
   percentile: number | null;
   finishedPlayers: number;
+  stats: DayStats | null;
   shareText: string;
   msUntilNext: () => number;
 }
@@ -430,6 +525,7 @@ export class UI {
       const rankNode = el('div', 'rank', rank);
       rankNode.dataset.testid = 'percentile';
       card.append(rankNode);
+      if (view.stats && view.stats.finished >= 2) card.append(fieldStats(view.stats, view.totalKm));
     }
 
     const list = el('ol');

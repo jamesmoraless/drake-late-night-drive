@@ -5,6 +5,10 @@
 import { answerKey } from '../shared/normalize.js';
 import type { PromptRecord, RunSummary } from '../shared/types.js';
 import type { AnswerCounts, Judge, Store, StoredSubmission, Verdict } from './handler.js';
+import { LANDMARKS } from '../shared/route.js';
+import { STATS_BUCKETS, STATS_BUCKET_KM } from '../shared/types.js';
+
+const TOWER_KM = LANDMARKS.find((landmark) => landmark.key === 'cn-tower')!.km;
 
 export interface MemoryStore extends Store {
   /** Test helper: pretend `count` other drivers already gave this answer. */
@@ -88,6 +92,24 @@ export function createMemoryStore(options: { rateLimit?: number } = {}): MemoryS
     },
     async getRun(date, deviceId) {
       return summary(date, deviceId);
+    },
+    async getDayStats(date, deviceId) {
+      const finished = [...runs.entries()].filter(([k, r]) => k.startsWith(`${date}|`) && r.answered >= 5);
+      const mine = runs.get(`${date}|${deviceId}`);
+      if (!finished.length || !mine) return null;
+      const kms = finished.map(([, r]) => Math.min(r.totalKm, 8));
+      const average = kms.reduce((a, b) => a + b, 0) / kms.length;
+      const histogram = Array.from({ length: STATS_BUCKETS }, () => 0);
+      for (const km of kms) histogram[Math.min(STATS_BUCKETS - 1, Math.floor(km / STATS_BUCKET_KM))]!++;
+      return {
+        finished: kms.length,
+        rank: 1 + kms.filter((km) => km > Math.min(mine.totalKm, 8)).length,
+        averageKm: average,
+        sdKm: Math.sqrt(kms.reduce((a, km) => a + (km - average) ** 2, 0) / kms.length),
+        bestKm: Math.max(...kms),
+        reachedTower: kms.filter((km) => km >= TOWER_KM).length,
+        histogram,
+      };
     },
   };
 }

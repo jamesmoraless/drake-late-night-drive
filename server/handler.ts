@@ -2,10 +2,10 @@
  * Core of POST /api/submit, with the model and the database injected so the
  * whole flow can be unit-tested without network access.
  */
-import { LAUNCH_DATE, dayIndex, isDateString, pickDaily, torontoDate } from '../shared/daily.js';
+import { LAUNCH_DATE, dayIndex, isDateString, pickDaily, torontoDate, PROMPTS_PER_DAY } from '../shared/daily.js';
 import { MAX_ANSWER_LENGTH, answerKey, cleanAnswer } from '../shared/normalize.js';
 import { blendPopularity, distanceForPopularity, popularityPercent } from '../shared/rarity.js';
-import type { PromptRecord, RunSummary, SubmitError, SubmitResponse } from '../shared/types.js';
+import type { DayStats, PromptRecord, RunSummary, SubmitError, SubmitResponse } from '../shared/types.js';
 
 export interface Verdict {
   valid: boolean;
@@ -55,6 +55,8 @@ export interface Store {
   /** Read-only counts, used for archive replays. */
   peekCounts(date: string, promptId: string, canonicalAnswer: string): Promise<AnswerCounts>;
   getRun(date: string, deviceId: string): Promise<RunSummary | null>;
+  /** Today's field for the results card. Optional: a store without it just shows no stats. */
+  getDayStats?(date: string, deviceId: string): Promise<DayStats | null>;
 }
 
 export type Judge = (prompt: PromptRecord, answer: string) => Promise<Verdict>;
@@ -73,6 +75,17 @@ export interface HandlerResult {
 
 /** Bump to ignore every verdict cached by an older judge. v2: unsure answers are checked with web search. */
 export const VERDICT_CACHE_VERSION = 'v2';
+
+/** Adds the day's stats to a finished run. Stats are a nice-to-have: any failure just leaves them out. */
+async function withStats<T extends RunSummary | null>(store: Store, date: string, deviceId: string, run: T): Promise<T> {
+  if (!run || run.answered < PROMPTS_PER_DAY || !store.getDayStats) return run;
+  try {
+    return { ...run, stats: await store.getDayStats(date, deviceId) };
+  } catch (error) {
+    console.error('day stats unavailable', error);
+    return { ...run, stats: null };
+  }
+}
 
 const DEVICE_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -125,7 +138,7 @@ export async function handleSubmit(rawBody: unknown, ipKey: string, deps: Handle
           popularityPct: popularityPercent(previous.popularity),
           distanceKm: previous.distanceKm,
           totalAnswers: 0,
-          run: await store.getRun(date, deviceId),
+          run: await withStats(store, date, deviceId, await store.getRun(date, deviceId)),
         },
       };
     }
@@ -185,7 +198,7 @@ export async function handleSubmit(rawBody: unknown, ipKey: string, deps: Handle
     ? blendPopularity({ ...counts, baselineObviousness: verdict.baselineObviousness })
     : 0;
   const distanceKm = verdict.valid ? distanceForPopularity(popularity) : 0;
-  const run = await store.recordResult({ date, promptId, deviceId, popularity, distanceKm });
+  const run = await withStats(store, date, deviceId, await store.recordResult({ date, promptId, deviceId, popularity, distanceKm }));
 
   return {
     status: 200,

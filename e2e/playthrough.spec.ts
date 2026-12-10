@@ -56,7 +56,24 @@ async function mockSubmit(page: Page, requests: SubmitRequest[]) {
       totalAnswers: 1284,
       run: body.archive
         ? null
-        : { totalKm, answered, percentile: answered >= 5 ? 97 : null, finishedPlayers: answered >= 5 ? 1284 : 1283 },
+        : {
+            totalKm,
+            answered,
+            percentile: answered >= 5 ? 97 : null,
+            finishedPlayers: answered >= 5 ? 1284 : 1283,
+            stats:
+              answered >= 5
+                ? {
+                    finished: 1284,
+                    rank: 38,
+                    averageKm: 4.12,
+                    sdKm: 1.74,
+                    bestKm: 8,
+                    reachedTower: 61,
+                    histogram: [9, 22, 41, 67, 96, 121, 139, 148, 142, 127, 104, 82, 61, 49, 38, 38],
+                  }
+                : null,
+          },
     };
     await new Promise((r) => setTimeout(r, 350));
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(response) });
@@ -171,6 +188,8 @@ test('plays a full day from Humber Bay to the CN Tower', async ({ page, context 
   expect(share).toContain(`Drake: Late Night Drive #${dayNumber(date)}`);
   expect(share).toContain(`${expectedTotal.toFixed(2)} km → CN Tower`);
   expect(share).toContain('⬜🟪🟥🟪🟪');
+  await expect(page.getByTestId('field-stats')).toContainText('#38');
+  await expect(page.getByTestId('field-stats')).toContainText('standard deviations above');
   await expect(page.getByTestId('countdown')).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
   await page.getByRole('button', { name: 'Copy result' }).click();
   await expect(page.getByText('Copied. Go flex.')).toBeVisible();
