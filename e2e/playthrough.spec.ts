@@ -324,3 +324,22 @@ test('an unlocked car can be chosen and is remembered', async ({ page }) => {
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${SHOTS}/17-driving-upset-hyper.png` });
 });
+
+test('settings change the volume and picture, and are remembered', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await expect(dialog).toBeVisible();
+  await dialog.locator('input[name=music]').fill('35');
+  await dialog.locator('input[name=scanlines]').uncheck();
+  await expect(page.locator('#fx')).toHaveClass(/plain/);
+  await page.screenshot({ path: `${SHOTS}/18-settings.png` });
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.reload();
+  await expect(page.locator('#fx')).toHaveClass(/plain/);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.locator('input[name=music]')).toHaveValue('35');
+  await expect(page.locator('input[name=scanlines]')).not.toBeChecked();
+});

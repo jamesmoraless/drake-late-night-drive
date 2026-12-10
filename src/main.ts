@@ -14,9 +14,11 @@ import {
   loadCar,
   loadDay,
   loadMuted,
+  loadSettings,
   saveCar,
   saveDay,
   saveMuted,
+  saveSettings,
   type AnswerRecord,
   type DayState,
 } from './storage';
@@ -298,12 +300,31 @@ function boot(): void {
 
   ui.onStation = (spotify) => radio.setMusicEnabled(!spotify);
 
-  ui.onMute = () => {
-    muted = !muted;
+  let settings = loadSettings();
+  const applySettings = () => {
+    radio.setLevels(settings.music, settings.effects);
+    fx.classList.toggle('plain', !settings.scanlines);
+  };
+  applySettings();
+  const setMuted = (value: boolean) => {
+    muted = value;
     saveMuted(muted);
     radio.setMuted(muted);
     ui.setMuted(muted);
   };
+  ui.onSettings = () =>
+    ui.showSettings({
+      settings,
+      muted,
+      onChange: (next) => {
+        settings = next;
+        saveSettings(settings);
+        applySettings();
+      },
+      onMute: setMuted,
+    });
+
+  ui.onMute = () => setMuted(!muted);
 
   // --- Rendering -----------------------------------------------------------
   let portrait = false;
@@ -354,7 +375,7 @@ function boot(): void {
     speed += (rawSpeed - speed) * Math.min(1, dt * 10);
     const boosting = Boolean(drive?.boost) && speed > 45;
     boost += ((boosting ? 1 : 0) - boost) * Math.min(1, dt * 5);
-    fx.classList.toggle('boost', boost > 0.5);
+    fx.classList.toggle('boost', boost > 0.5 && settings.speedEffects);
     const stalled = now < stalledUntil;
 
     const carZ = zOfKm(carKm);
@@ -365,7 +386,7 @@ function boot(): void {
     radio.setEngine(Math.min(1, speed / 150));
 
     // Camera.
-    const shake = boost * 0.07;
+    const shake = settings.speedEffects ? boost * 0.07 : 0;
     const atTower = landmarkAt(carKm).key === 'cn-tower';
     if ((phase === 'finish' || phase === 'results') && atTower) {
       // Low and close, looking up: the tower fills the frame.

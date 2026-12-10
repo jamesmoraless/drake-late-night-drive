@@ -2,13 +2,41 @@
 
 A daily Drake answer game. Everyone gets the same five open-ended prompts each day. Obvious answers barely move the car. Rare answers send it flying east down the Gardiner Expressway toward the CN Tower. A wrong answer stalls the engine. Your distance in km is your score.
 
-An unofficial fan-made trivia game. Not affiliated with or endorsed by Drake or OVO. All art and music are original and generated in code.
+An unofficial fan-made trivia game. Not affiliated with or endorsed by Drake, OVO or Spotify. The art and the lo-fi radio loop are original and generated in code. The optional Drake station is the official Spotify embed.
 
 ![The CN Tower finish](screenshots/08-cn-tower-finish.png)
 
-| Start at Humber Bay | Mid-drive speed burst | Results |
-| --- | --- | --- |
-| ![Start](screenshots/02-start-humber-bay.png) | ![Mid-drive](screenshots/04-mid-drive-speed-burst.png) | ![Results](screenshots/09-results-share-countdown.png) |
+## Screenshots
+
+| Title, with the rarity tiers | First prompt at Humber Bay |
+| --- | --- |
+| ![Title screen](screenshots/01-start-title.png) | ![Start](screenshots/02-start-humber-bay.png) |
+
+| Rarity reveal | Speed burst after a rare answer |
+| --- | --- |
+| ![Rarity reveal](screenshots/03-rarity-reveal-obvious.png) | ![Speed burst](screenshots/04-mid-drive-speed-burst.png) |
+
+| A wrong answer stalls the engine | Results, share string and countdown |
+| --- | --- |
+| ![Stall](screenshots/06-invalid-answer-stall.png) | ![Results](screenshots/09-results-share-countdown.png) |
+
+| Garage | Locked cars are silhouettes |
+| --- | --- |
+| ![Garage](screenshots/16-garage-upset-hyper.png) | ![Locked car](screenshots/15-garage-locked-silhouette.png) |
+
+| Driving an unlocked car | Settings |
+| --- | --- |
+| ![Upset Hyper on the road](screenshots/17-driving-upset-hyper.png) | ![Settings](screenshots/18-settings.png) |
+
+| Drake station (Spotify embed) | Archive |
+| --- | --- |
+| ![Drake station](screenshots/13-drake-station-spotify.png) | ![Archive](screenshots/10-archive.png) |
+
+| Mobile, mid-drive | Mobile, prompt |
+| --- | --- |
+| ![Mobile mid-drive](screenshots/11-mobile-portrait-mid-drive.png) | ![Mobile prompt](screenshots/12-mobile-portrait-prompt.png) |
+
+Every screenshot is saved by the Playwright run (`npm run e2e`).
 
 ## How it plays
 
@@ -17,23 +45,60 @@ An unofficial fan-made trivia game. Not affiliated with or endorsed by Drake or 
 3. After prompt 5 you see your final distance, where you ended up on the route, your percentile against today's drivers, a copyable share string and a countdown to tomorrow's prompts.
 4. One play per day, tracked with localStorage and an anonymous device id. Archive mode replays past days without scoring.
 
+### Rarity tiers
+
+The tier ladder is shown on the title screen and after every answer.
+
+| Tier | Share of drivers who said it | Distance |
+| --- | --- | --- |
+| Deep cut | Under 3% | 2.12 to 2.50 km |
+| Rare | 3% to 10% | 1.46 to 2.12 km |
+| Solid | 10% to 30% | 0.58 to 1.46 km |
+| Obvious | 30% or more | 0.21 to 0.58 km |
+| Stalled | Not valid | 0 km |
+
+The CN Tower is at 7.4 km. Three rare answers and two solid ones get there. The road runs on to 8 km.
+
+### Garage
+
+Ten original low-poly cars with invented names and no badges, defined in `data/cars.json`. A car changes how the drive looks and feels, never the score. Unlocks are worked out from the finished drives stored in the browser, so progress is per device.
+
+| Car | Unlock |
+| --- | --- |
+| Bottom Sedan | Yours from the start |
+| Ice Runner | Finish your first drive |
+| Motto Classic | Play 3 days in a row |
+| Continental Drop | Finish 5 drives |
+| Starlight Phantom | Reach Rogers Centre in one day |
+| Six Vision | Play 7 days in a row |
+| Sticky Crawler | Get 3 rare answers in one day |
+| Wedge 40 | Reach the CN Tower once |
+| Upset Hyper | Play 14 days in a row |
+| Degrassi Chair | Finish a day with under 1 km |
+
+### Radio and settings
+
+The radio plays an original lo-fi loop. The Drake button in the radio panel opens Spotify's official "This Is Drake" player instead: full songs for listeners logged in to Spotify, 30 second previews otherwise. Settings (the gear in the radio panel, or the title screen) has music and effects volume, mute, scanlines, and speed lines and camera shake. They are saved in the browser.
+
 ## Stack
 
-- Vite, TypeScript and Three.js for the game. Every texture is drawn on a canvas at runtime and the radio loop is synthesised with WebAudio. There are no image or audio assets.
+- Vite, TypeScript and Three.js for the game. Every texture is drawn on a canvas at runtime and the radio loop is synthesised with WebAudio. There are no image or audio assets in the repo.
 - `api/submit.ts`, a Vercel serverless function that validates answers with Claude Haiku (`claude-haiku-5-5`) and counts them in Supabase.
 - Supabase (Postgres) for answer counts, the validity cache, per-device runs and rate limiting.
 
 ```
 api/submit.ts            Vercel function: env, IP hashing, wiring
 server/handler.ts        The submit flow, with the judge and the store injected
-server/judge.ts          Claude Haiku call (structured JSON output)
+server/judge.ts          Claude Haiku judge: first pass, then web search for unsure answers
 server/supabaseStore.ts  Supabase reads, writes and RPCs (service role)
 server/memoryStore.ts    In-memory store and offline judge for local dev and tests
 shared/daily.ts          Toronto date and the seeded daily picker
 shared/rarity.ts         Rarity blend and the distance curve
 shared/route.ts          The 8 km route and its landmarks
+shared/garage.ts         Cars and their unlock rules
 data/prompts.json        120 prompts
-src/                     The game: world, car, traffic, HUD, audio, storage
+data/cars.json           The ten garage cars
+src/                     The game: world, cars, garage, traffic, HUD, audio, settings, storage
 supabase/migrations/     Schema, RLS and RPC functions
 tests/                   Unit tests (Vitest)
 e2e/                     Full playthrough in a headless browser (Playwright)
@@ -65,8 +130,8 @@ vercel dev
 | --- | --- |
 | `npm run dev` | Vite dev server with the mock API |
 | `npm run build` | Typecheck (`tsc --noEmit`) and build the static site into `dist/` |
-| `npm test` | Unit tests: daily picker, rarity blend, distance curve, submit handler, share string |
-| `npm run e2e` | Builds, then plays a full day in headless Chromium with a mocked `/api/submit` and saves screenshots to `screenshots/`. Run `npx playwright install chromium` once first. |
+| `npm test` | Unit tests: daily picker, rarity blend, distance curve, submit handler, share string, garage unlock rules |
+| `npm run e2e` | Builds, then plays a full day, the archive, mobile portrait, the garage and settings in headless Chromium with a mocked `/api/submit`, and saves screenshots to `screenshots/`. Run `npx playwright install chromium` once first. |
 
 ## Environment variables
 
@@ -74,7 +139,7 @@ Set these in `.env.local` for `vercel dev` and in the Vercel project settings fo
 
 | Name | Required | Purpose |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY` | yes | Claude Haiku calls for answer validation |
+| `ANTHROPIC_API_KEY` | yes | Claude Haiku calls for answer validation, including web search for answers it does not recognise |
 | `SUPABASE_URL` | yes | Your Supabase project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | yes | Service role key. Bypasses RLS, so it must stay server-side. |
 | `RATE_LIMIT_SALT` | no | Salt for the hashed IP used in rate limiting |
@@ -106,9 +171,7 @@ From the CLI: `vercel` for a preview, `vercel --prod` for production.
 - **Validation.** Claude Haiku returns JSON only: `{ valid, canonical_answer, baseline_obviousness }`. `canonical_answer` merges spellings, nicknames and typos into one name. Verdicts are cached per prompt and normalized answer, so repeat answers skip the model call. Answers the model does not recognise get a second Haiku call with web search before a verdict is given, so real deep cuts are not rejected.
 - **Counting.** Each valid answer increments `answer_counts(date, prompt_id, canonical_answer, count)`. Every answer, valid or not, increments the prompt's daily total. One counted answer per device per prompt per day.
 - **Rarity.** Popularity is a blend of the real share among the other drivers and the model's baseline. The real share's weight is `min(1, others / 30)`, so real counts take over completely once 30 other drivers have answered.
-- **Garage.** Ten cars in `data/cars.json`, unlocked by streaks, total plays and distance milestones. Progress is stored in the browser. A car changes the look and feel of the drive, never the score.
-- **Tiers.** Deep cut (under 3%, 2.00 to 2.50 km), rare (3 to 10%, 1.21 to 2.00 km), solid (10 to 30%, 0.36 to 1.21 km), obvious (30% or more, 0.15 to 0.36 km), stalled (0 km).
-- **Distance.** `km = 0.15 + 2.35 * e^(-8 * popularity)`, capped at 2.5 km per prompt. About 0.17 km at 60% popularity, 1.05 km at 12%, 2.15 km at 2%. The route is 8 km.
+- **Distance.** `km = 0.2 + 2.3 * e^(-6 * popularity)`, capped at 2.5 km per prompt. About 0.26 km at 60% popularity, 1.32 km at 12%, 2.24 km at 2%. The route is 8 km and the CN Tower is at 7.4 km. The tier table is under How it plays.
 - **Rate limit.** 30 requests per minute per IP, stored as a salted hash.
 
 ## Prompts

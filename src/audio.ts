@@ -28,6 +28,9 @@ export class Radio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private music: GainNode | null = null;
+  private sfx: GainNode | null = null;
+  private musicLevel = 1;
+  private sfxLevel = 1;
   private engineOsc: OscillatorNode | null = null;
   private engineGain: GainNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
@@ -67,7 +70,10 @@ export class Radio {
 
     // The whole band runs through a lowpass and a little wow for the tape feel.
     this.music = ctx.createGain();
-    this.music.gain.value = this.musicOn ? 0.9 : 0;
+    this.music.gain.value = this.musicOn ? 0.9 * this.musicLevel : 0;
+    this.sfx = ctx.createGain();
+    this.sfx.gain.value = this.sfxLevel;
+    this.sfx.connect(this.master);
     const tape = ctx.createBiquadFilter();
     tape.type = 'lowpass';
     tape.frequency.value = 2600;
@@ -104,7 +110,7 @@ export class Radio {
     this.engineFilter.frequency.value = 180;
     this.engineGain = ctx.createGain();
     this.engineGain.gain.value = 0.05;
-    this.engineOsc.connect(this.engineFilter).connect(this.engineGain).connect(this.master);
+    this.engineOsc.connect(this.engineFilter).connect(this.engineGain).connect(this.sfx);
     this.engineOsc.start();
 
     this.nextStepTime = ctx.currentTime + 0.1;
@@ -118,10 +124,20 @@ export class Radio {
     }
   }
 
+  /** Music and effects volume, each 0..1. Works before or after the audio has started. */
+  setLevels(music: number, effects: number): void {
+    this.musicLevel = music;
+    this.sfxLevel = effects;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.music?.gain.setTargetAtTime(this.musicOn ? 0.9 * music : 0, t, 0.05);
+    this.sfx?.gain.setTargetAtTime(effects, t, 0.05);
+  }
+
   /** Silences the lo-fi loop (engine and stings stay) while an external player is on. */
   setMusicEnabled(on: boolean): void {
     this.musicOn = on;
-    if (this.ctx && this.music) this.music.gain.setTargetAtTime(on ? 0.9 : 0, this.ctx.currentTime, 0.1);
+    if (this.ctx && this.music) this.music.gain.setTargetAtTime(on ? 0.9 * this.musicLevel : 0, this.ctx.currentTime, 0.1);
   }
 
   /** speed 0..1 of top speed. */
@@ -132,7 +148,7 @@ export class Radio {
     this.engineFilter.frequency.setTargetAtTime(170 + speed * 900, t, 0.12);
     this.engineGain.gain.setTargetAtTime(0.045 + speed * 0.07, t, 0.12);
     // Duck the radio slightly when the engine opens up.
-    this.music?.gain.setTargetAtTime(this.musicOn ? 0.9 - speed * 0.25 : 0, t, 0.2);
+    this.music?.gain.setTargetAtTime(this.musicOn ? (0.9 - speed * 0.25) * this.musicLevel : 0, t, 0.2);
   }
 
   private schedule(): void {
@@ -259,14 +275,14 @@ export class Radio {
   // --- Stings --------------------------------------------------------------
 
   private tone(freq: number, delay: number, length: number, level: number, type: OscillatorType = 'triangle'): void {
-    if (!this.ctx || !this.master) return;
+    if (!this.ctx || !this.sfx) return;
     const time = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator();
     osc.type = type;
     osc.frequency.value = freq;
     const gain = this.ctx.createGain();
     this.envelope(gain, time, level, 0.01, length);
-    osc.connect(gain).connect(this.master);
+    osc.connect(gain).connect(this.sfx);
     osc.start(time);
     osc.stop(time + length + 0.1);
   }
@@ -278,7 +294,7 @@ export class Radio {
 
   rare(): void {
     [72, 75, 79, 84].forEach((note, i) => this.tone(midi(note), i * 0.07, 0.35, 0.12));
-    if (this.ctx && this.master) this.burst(this.ctx.currentTime, 1.1, 'bandpass', 900, 0.2, this.master);
+    if (this.ctx && this.sfx) this.burst(this.ctx.currentTime, 1.1, 'bandpass', 900, 0.2, this.sfx);
   }
 
   stall(): void {

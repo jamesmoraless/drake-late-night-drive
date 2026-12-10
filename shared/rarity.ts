@@ -8,9 +8,9 @@ export const REAL_COUNT_THRESHOLD = 30;
 /** Hard cap on distance for a single prompt. */
 export const MAX_KM_PER_PROMPT = 2.5;
 /** Where a completely obvious answer bottoms out. */
-export const MIN_KM_PER_PROMPT = 0.15;
+export const MIN_KM_PER_PROMPT = 0.2;
 /** Steepness of the curve. Higher = popularity is punished faster. */
-const CURVE_STEEPNESS = 8;
+const CURVE_STEEPNESS = 6;
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 

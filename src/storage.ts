@@ -121,3 +121,31 @@ export function loadCar(): string | null {
 export function saveCar(id: string): void {
   write('car', id);
 }
+
+export interface Settings {
+  /** 0..1 */
+  music: number;
+  /** 0..1: engine and answer sounds. */
+  effects: number;
+  scanlines: boolean;
+  /** Camera shake and speed lines on a rare answer. */
+  speedEffects: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = { music: 0.8, effects: 0.8, scanlines: true, speedEffects: true };
+
+export function loadSettings(): Settings {
+  const saved = readJson<Partial<Settings>>('settings') ?? {};
+  const level = (value: unknown, fallback: number) =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
+  return {
+    music: level(saved.music, DEFAULT_SETTINGS.music),
+    effects: level(saved.effects, DEFAULT_SETTINGS.effects),
+    scanlines: typeof saved.scanlines === 'boolean' ? saved.scanlines : DEFAULT_SETTINGS.scanlines,
+    speedEffects: typeof saved.speedEffects === 'boolean' ? saved.speedEffects : DEFAULT_SETTINGS.speedEffects,
+  };
+}
+
+export function saveSettings(settings: Settings): void {
+  write('settings', JSON.stringify(settings));
+}

@@ -6,7 +6,7 @@ import { LANDMARKS, ROUTE_KM, landmarkAt } from '../shared/route';
 import type { PublicPrompt } from '../shared/types';
 import { createMinimap } from './minimap';
 import { TIER_LABEL } from './share';
-import type { AnswerRecord } from './storage';
+import type { AnswerRecord, Settings } from './storage';
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -42,6 +42,7 @@ function ladder(active?: Tier): HTMLElement {
   return list;
 }
 
+const TOWER_KM = LANDMARKS.find((landmark) => landmark.key === 'cn-tower')!.km;
 const STATION_NAME = 'LAKESHORE 104.6';
 const STATION_TRACK = 'Humber Haze · lo-fi after dark';
 /** Spotify's official embed of its "This Is Drake" playlist. Audio is streamed by Spotify, not hosted here. */
@@ -92,6 +93,10 @@ export class UI {
 
   onSubmit: (answer: string) => void = () => {};
   onMute: () => void = () => {};
+  /** Opens the settings panel. Set by the game, which owns the settings. */
+  onSettings: () => void = () => {};
+  private settingsButton = el('button', 'btn small ghost gear', '\u2699');
+  private settingsLayer = el('div', 'screen settings-screen');
   /** Fired when the Spotify player is opened or closed, so the lo-fi loop can step aside. */
   onStation: (spotify: boolean) => void = () => {};
   private stationButton = el('button', 'btn small ghost station-btn', 'Drake');
@@ -114,7 +119,10 @@ export class UI {
     this.stationButton.setAttribute('aria-pressed', 'false');
     this.stationButton.setAttribute('aria-label', 'Play Drake on Spotify');
     this.stationButton.addEventListener('click', () => this.toggleSpotify());
-    this.radio.append(eq, labels, this.stationButton, this.muteButton);
+    this.settingsButton.type = 'button';
+    this.settingsButton.setAttribute('aria-label', 'Settings');
+    this.settingsButton.addEventListener('click', () => this.onSettings());
+    this.radio.append(eq, labels, this.stationButton, this.muteButton, this.settingsButton);
     this.spotify.hidden = true;
     const radioColumn = el('div', 'radio-col');
     radioColumn.append(this.radio, this.spotify);
@@ -170,7 +178,7 @@ export class UI {
     this.hud.append(top, bottom);
     this.reveal.setAttribute('aria-live', 'polite');
     this.toastNode.setAttribute('role', 'status');
-    for (const node of [this.hud, this.reveal, this.titleScreen, this.resultsScreen, this.archiveScreen, this.garageScreen, this.toastNode]) {
+    for (const node of [this.hud, this.reveal, this.titleScreen, this.resultsScreen, this.archiveScreen, this.garageScreen, this.settingsLayer, this.toastNode]) {
       node.hidden = true;
       root.append(node);
     }
@@ -227,7 +235,7 @@ export class UI {
   setTelemetry(km: number, kmh: number, time: number): void {
     this.km.textContent = km.toFixed(2);
     this.speed.textContent = `${Math.round(kmh)} km/h`;
-    const left = ROUTE_KM - km;
+    const left = TOWER_KM - km;
     this.meterLabel.textContent = left > 0.005 ? `${left.toFixed(2)} km to the tower` : 'At the tower';
     this.barFill.style.width = `${Math.min(100, (km / ROUTE_KM) * 100)}%`;
     const zone = landmarkAt(km).name;
@@ -261,7 +269,7 @@ export class UI {
     );
     const card = el('div', 'title-bottom panel');
     card.append(
-      el('p', '', 'Five prompts, one answer each. The rarer your answer, the further you drive. It is 8 km to the CN Tower.'),
+      el('p', '', `Five prompts, one answer each. The rarer your answer, the further you drive. The CN Tower is ${TOWER_KM} km away.`),
       ladder(),
     );
     const actions = el('div', 'actions');
@@ -278,7 +286,11 @@ export class UI {
     garage.type = 'button';
     garage.dataset.action = 'garage';
     garage.addEventListener('click', options.onGarage);
-    actions.append(start, garage, archive);
+    const settings = el('button', 'btn ghost', 'Settings');
+    settings.type = 'button';
+    settings.dataset.action = 'settings';
+    settings.addEventListener('click', () => this.onSettings());
+    actions.append(start, garage, archive, settings);
     card.append(el('p', 'driving', `Tonight's car: ${options.carName}`));
     card.append(
       actions,
@@ -569,6 +581,8 @@ export class UI {
     const description = el('p', 'description');
     const lock = el('div', 'lock');
     const dots = el('div', 'dots');
+    dots.setAttribute('aria-hidden', 'true');
+    const position = el('div', 'position');
     const choose = el('button', 'btn');
     choose.type = 'button';
     choose.dataset.action = 'choose-car';
@@ -601,11 +615,12 @@ export class UI {
       lock.hidden = unlocked;
       choose.disabled = !unlocked || car.id === selectedId;
       choose.textContent = !unlocked ? 'Locked' : car.id === selectedId ? 'Your car' : 'Drive this one';
+      position.textContent = `Car ${index + 1} of ${cars.length}`;
       dots.replaceChildren();
       cars.forEach((other, i) => {
-        const dot = el('button', `dot${i === index ? ' on' : ''}${isUnlocked(other.unlock_rule, stats) ? '' : ' shut'}${other.id === selectedId ? ' mine' : ''}`);
-        dot.type = 'button';
-        dot.setAttribute('aria-label', other.name);
+        // Plain squares, not buttons: browsers restyle tiny empty buttons unpredictably.
+        const dot = el('i', `dot${i === index ? ' on' : ''}${isUnlocked(other.unlock_rule, stats) ? '' : ' shut'}${other.id === selectedId ? ' mine' : ''}`);
+        dot.title = other.name;
         dot.addEventListener('click', () => go(i));
         dots.append(dot);
       });
@@ -641,12 +656,91 @@ export class UI {
       description,
       lock,
       nav,
+      position,
       actions,
       el('p', 'fineprint', 'Cars change how the drive looks and feels. They never change your score.'),
     );
     screen.append(header, card);
     screen.hidden = false;
     render();
+  }
+
+  // --- Settings ------------------------------------------------------------
+
+  /** A panel over whatever is on screen. Every change is applied and saved straight away. */
+  showSettings(options: { settings: Settings; muted: boolean; onChange: (settings: Settings) => void; onMute: (muted: boolean) => void }): void {
+    const layer = this.settingsLayer;
+    layer.replaceChildren();
+    const current = { ...options.settings };
+    const card = el('div', 'settings panel');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', 'Settings');
+    card.append(el('h2', '', 'Settings'));
+
+    const slider = (label: string, key: 'music' | 'effects') => {
+      const row = el('label', 'row');
+      const value = el('span', 'value', `${Math.round(current[key] * 100)}%`);
+      const input = el('input');
+      input.type = 'range';
+      input.min = '0';
+      input.max = '100';
+      input.step = '5';
+      input.value = String(Math.round(current[key] * 100));
+      input.name = key;
+      input.addEventListener('input', () => {
+        current[key] = Number(input.value) / 100;
+        value.textContent = `${input.value}%`;
+        options.onChange({ ...current });
+      });
+      row.append(el('span', 'name', label), input, value);
+      return row;
+    };
+    const toggle = (label: string, checked: boolean, name: string, onToggle: (on: boolean) => void) => {
+      const row = el('label', 'row check');
+      const input = el('input');
+      input.type = 'checkbox';
+      input.checked = checked;
+      input.name = name;
+      input.addEventListener('change', () => onToggle(input.checked));
+      row.append(input, el('span', 'name', label));
+      return row;
+    };
+    const close = el('button', 'btn', 'Done');
+    close.type = 'button';
+    close.dataset.action = 'settings-close';
+    const hide = () => {
+      layer.hidden = true;
+      window.removeEventListener('keydown', onKey);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') hide();
+    };
+    close.addEventListener('click', hide);
+    layer.onclick = (event) => {
+      if (event.target === layer) hide();
+    };
+    window.addEventListener('keydown', onKey);
+
+    card.append(
+      el('h3', '', 'Sound'),
+      slider('Music', 'music'),
+      slider('Engine and effects', 'effects'),
+      toggle('Mute everything', options.muted, 'muted', (on) => options.onMute(on)),
+      el('h3', '', 'Picture'),
+      toggle('Scanlines and vignette', current.scanlines, 'scanlines', (on) => {
+        current.scanlines = on;
+        options.onChange({ ...current });
+      }),
+      toggle('Speed lines and camera shake', current.speedEffects, 'speedEffects', (on) => {
+        current.speedEffects = on;
+        options.onChange({ ...current });
+      }),
+      el('p', 'fineprint', 'The Drake station has its own volume inside the Spotify player. Settings are saved on this device.'),
+      close,
+    );
+    layer.append(card);
+    layer.hidden = false;
+    close.focus({ preventScroll: true });
   }
 
   toast(message: string): void {

@@ -51,6 +51,10 @@ body {
     radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(3, 4, 12, 0.6) 100%);
 }
 
+#fx.plain {
+  background: none;
+}
+
 #fx.boost::after {
   content: '';
   position: absolute;
@@ -281,7 +285,15 @@ input:focus-visible {
   }
 }
 
+.radio > div:nth-child(2) {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .radio .station {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 700;
   letter-spacing: 0.06em;
   font-size: 15px;
@@ -879,6 +891,15 @@ input:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.title-bottom .actions {
+  gap: 8px;
+}
+
+.title-bottom .actions .btn {
+  font-size: 14px;
+  padding: 0.6em 0.75em;
+}
+
 .title-bottom .driving {
   margin: 10px 0 0;
   font-size: 12px;
@@ -989,19 +1010,39 @@ input:focus-visible {
   padding: 0.2em 0.6em;
 }
 
+.garage .nav {
+  flex-wrap: nowrap;
+}
+
+.garage .nav .btn {
+  flex: 0 0 auto;
+}
+
 .garage .dots {
   display: flex;
-  gap: 6px;
+  flex: 0 0 auto;
+  align-items: center;
 }
 
 .garage .dot {
-  appearance: none;
+  display: block;
+  flex: 0 0 14px;
+  box-sizing: border-box;
   width: 14px;
   height: 14px;
-  padding: 0;
+  margin: 0 3px;
   border: 2px solid var(--cream);
+  border-radius: 0;
   background: var(--cream);
   cursor: pointer;
+}
+
+.garage .position {
+  margin: -4px 0 10px;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
 }
 
 .garage .dot.shut {
@@ -1015,14 +1056,88 @@ input:focus-visible {
 }
 
 .garage .dot.on {
-  outline: 2px solid var(--sodium);
-  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--sodium);
 }
 
 .garage .actions {
   display: flex;
   gap: 12px;
   justify-content: center;
+}
+
+.btn.gear {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 34px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+}
+
+/* ----------------------------------------------------------- Settings */
+
+.settings-screen {
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 6, 13, 0.72);
+  z-index: 5;
+}
+
+.settings {
+  width: min(100%, 400px);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.settings h2 {
+  margin: 0 0 6px;
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 30px;
+}
+
+.settings h3 {
+  margin: 12px 0 6px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--sodium);
+}
+
+.settings .row {
+  display: grid;
+  grid-template-columns: 9.5em 1fr 3em;
+  gap: 10px;
+  align-items: center;
+  padding: 5px 0;
+  font-size: 14px;
+}
+
+.settings .row.check {
+  grid-template-columns: 22px 1fr;
+  cursor: pointer;
+}
+
+.settings .row .value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+
+.settings input[type='range'] {
+  width: 100%;
+  accent-color: var(--sodium);
+}
+
+.settings input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--sodium);
+}
+
+.settings .btn {
+  margin-top: 6px;
 }
 
 .archive-screen {
@@ -1145,6 +1260,20 @@ input:focus-visible {
 
   .reveal {
     top: 38%;
+  }
+
+  .radio {
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .radio .eq,
+  .radio .track {
+    display: none;
+  }
+
+  .radio .station {
+    font-size: 12px;
   }
 
   .meter .label {

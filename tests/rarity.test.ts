@@ -63,9 +63,9 @@ describe('rarity blend', () => {
 
 describe('distance curve', () => {
   it('barely moves the car for an obvious answer (about 0.2 km)', () => {
-    expect(distanceForPopularity(0.6)).toBeGreaterThanOrEqual(0.15);
-    expect(distanceForPopularity(0.6)).toBeLessThanOrEqual(0.25);
-    expect(distanceForPopularity(1)).toBeCloseTo(0.15, 2);
+    expect(distanceForPopularity(0.6)).toBeGreaterThanOrEqual(0.2);
+    expect(distanceForPopularity(0.6)).toBeLessThanOrEqual(0.3);
+    expect(distanceForPopularity(1)).toBeCloseTo(0.21, 2);
   });
 
   it('sends a very rare answer about 2 km', () => {
@@ -91,7 +91,7 @@ describe('distance curve', () => {
   it('makes the full 8 km route reachable only with mostly rare answers', () => {
     expect(5 * distanceForPopularity(0.02)).toBeGreaterThan(ROUTE_KM);
     expect(5 * distanceForPopularity(0.12)).toBeLessThan(ROUTE_KM);
-    expect(5 * distanceForPopularity(0.6)).toBeLessThan(1);
+    expect(5 * distanceForPopularity(0.6)).toBeLessThan(1.5);
   });
 
   it('rounds to whole centimetres of a km for display', () => {
@@ -117,14 +117,22 @@ describe('tiers and display', () => {
   it('publishes a tier ladder that matches the curve', () => {
     const ladder = tierLadder();
     expect(ladder.map((r) => r.tier)).toEqual(['legendary', 'rare', 'solid', 'obvious', 'stall']);
-    expect(ladder[0]).toEqual({ tier: 'legendary', share: 'Under 3%', km: '2.00 to 2.50 km' });
-    expect(ladder[1]).toMatchObject({ share: '3% to 10%', km: '1.21 to 2.00 km' });
-    expect(ladder[3]).toMatchObject({ share: '30% or more', km: '0.15 to 0.36 km' });
+    expect(ladder[0]).toEqual({ tier: 'legendary', share: 'Under 3%', km: '2.12 to 2.50 km' });
+    expect(ladder[1]).toMatchObject({ share: '3% to 10%', km: '1.46 to 2.12 km' });
+    expect(ladder[3]).toMatchObject({ share: '30% or more', km: '0.21 to 0.58 km' });
     expect(ladder[4]).toEqual({ tier: 'stall', share: 'Not valid', km: '0 km' });
   });
 
   it('makes the tower reachable with four deep cuts and one stall', () => {
     expect(4 * distanceForPopularity(0.02)).toBeGreaterThan(ROUTE_KM);
+  });
+
+  it('gets a good but not perfect day to the CN Tower', () => {
+    // Three rare answers (5%) and two solid ones (20%).
+    const km = 3 * distanceForPopularity(0.05) + 2 * distanceForPopularity(0.2);
+    expect(km).toBeGreaterThanOrEqual(7.4);
+    // Five solid answers still fall well short.
+    expect(5 * distanceForPopularity(0.2)).toBeLessThan(5);
   });
 });
 
