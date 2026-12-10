@@ -36,6 +36,7 @@ export class Radio {
   private nextStepTime = 0;
   private step = 0;
   private muted = false;
+  private musicOn = true;
 
   get isMuted(): boolean {
     return this.muted;
@@ -66,7 +67,7 @@ export class Radio {
 
     // The whole band runs through a lowpass and a little wow for the tape feel.
     this.music = ctx.createGain();
-    this.music.gain.value = 0.9;
+    this.music.gain.value = this.musicOn ? 0.9 : 0;
     const tape = ctx.createBiquadFilter();
     tape.type = 'lowpass';
     tape.frequency.value = 2600;
@@ -117,6 +118,12 @@ export class Radio {
     }
   }
 
+  /** Silences the lo-fi loop (engine and stings stay) while an external player is on. */
+  setMusicEnabled(on: boolean): void {
+    this.musicOn = on;
+    if (this.ctx && this.music) this.music.gain.setTargetAtTime(on ? 0.9 : 0, this.ctx.currentTime, 0.1);
+  }
+
   /** speed 0..1 of top speed. */
   setEngine(speed: number): void {
     if (!this.ctx || !this.engineOsc || !this.engineGain || !this.engineFilter) return;
@@ -125,7 +132,7 @@ export class Radio {
     this.engineFilter.frequency.setTargetAtTime(170 + speed * 900, t, 0.12);
     this.engineGain.gain.setTargetAtTime(0.045 + speed * 0.07, t, 0.12);
     // Duck the radio slightly when the engine opens up.
-    this.music?.gain.setTargetAtTime(0.9 - speed * 0.25, t, 0.2);
+    this.music?.gain.setTargetAtTime(this.musicOn ? 0.9 - speed * 0.25 : 0, t, 0.2);
   }
 
   private schedule(): void {

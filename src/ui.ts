@@ -41,6 +41,11 @@ function ladder(active?: Tier): HTMLElement {
   return list;
 }
 
+const STATION_NAME = 'LAKESHORE 104.6';
+const STATION_TRACK = 'Humber Haze · lo-fi after dark';
+/** Spotify's official embed of its "This Is Drake" playlist. Audio is streamed by Spotify, not hosted here. */
+const SPOTIFY_EMBED = 'https://open.spotify.com/embed/playlist/37i9dQZF1DX7QOv5kjbU68?theme=0';
+
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 export interface ResultsView {
@@ -84,6 +89,12 @@ export class UI {
 
   onSubmit: (answer: string) => void = () => {};
   onMute: () => void = () => {};
+  /** Fired when the Spotify player is opened or closed, so the lo-fi loop can step aside. */
+  onStation: (spotify: boolean) => void = () => {};
+  private stationButton = el('button', 'btn small ghost station-btn', 'Drake');
+  private spotify = el('div', 'spotify panel');
+  private stationLabel = el('div', 'station', STATION_NAME);
+  private trackLabel = el('div', 'track', STATION_TRACK);
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -93,16 +104,23 @@ export class UI {
     const eq = el('div', 'eq');
     eq.append(el('i'), el('i'), el('i'));
     const labels = el('div');
-    labels.append(el('div', 'station', 'LAKESHORE 104.6'), el('div', 'track', 'Humber Haze · lo-fi after dark'));
+    labels.append(this.stationLabel, this.trackLabel);
     this.muteButton.type = 'button';
     this.muteButton.addEventListener('click', () => this.onMute());
-    this.radio.append(eq, labels, this.muteButton);
+    this.stationButton.type = 'button';
+    this.stationButton.setAttribute('aria-pressed', 'false');
+    this.stationButton.setAttribute('aria-label', 'Play Drake on Spotify');
+    this.stationButton.addEventListener('click', () => this.toggleSpotify());
+    this.radio.append(eq, labels, this.stationButton, this.muteButton);
+    this.spotify.hidden = true;
+    const radioColumn = el('div', 'radio-col');
+    radioColumn.append(this.radio, this.spotify);
     const map = el('div', 'minimap panel');
     const mapCanvas = el('canvas');
     mapCanvas.setAttribute('aria-hidden', 'true');
     this.drawMinimap = createMinimap(mapCanvas);
     map.append(mapCanvas, this.zone);
-    top.append(this.radio, map);
+    top.append(radioColumn, map);
 
     // --- HUD bottom: distance meter + prompt
     const bottom = el('div', 'hud-bottom');
@@ -166,6 +184,35 @@ export class UI {
     }
   }
 
+  /**
+   * Opens or closes the official Spotify player. The iframe is only created on
+   * the first click, so nothing is requested from Spotify until the player asks.
+   * Closing removes it, which stops playback.
+   */
+  private toggleSpotify(): void {
+    const open = this.spotify.hidden !== false;
+    if (open) {
+      const frame = el('iframe');
+      frame.src = SPOTIFY_EMBED;
+      frame.title = 'Spotify player: This Is Drake';
+      frame.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
+      this.spotify.replaceChildren(
+        frame,
+        el('p', 'fineprint', 'Press play. Full songs if you are logged in to Spotify, 30 second previews if not.'),
+      );
+    } else {
+      this.spotify.replaceChildren();
+    }
+    this.spotify.hidden = !open;
+    this.stationButton.textContent = open ? 'Lo-fi' : 'Drake';
+    this.stationButton.setAttribute('aria-pressed', String(open));
+    this.stationButton.setAttribute('aria-label', open ? 'Back to the lo-fi station' : 'Play Drake on Spotify');
+    this.stationLabel.textContent = open ? 'SPOTIFY' : STATION_NAME;
+    this.trackLabel.textContent = open ? 'This Is Drake' : STATION_TRACK;
+    this.radio.classList.toggle('external', open);
+    this.onStation(open);
+  }
+
   setMuted(muted: boolean): void {
     this.muteButton.classList.toggle('off', muted);
     this.muteButton.setAttribute('aria-pressed', String(muted));
@@ -219,7 +266,7 @@ export class UI {
     actions.append(start, archive);
     card.append(
       actions,
-      el('p', 'fineprint', 'An unofficial fan-made trivia game. Not affiliated with or endorsed by Drake or OVO. Original art and music.'),
+      el('p', 'fineprint', 'An unofficial fan-made trivia game. Not affiliated with or endorsed by Drake, OVO or Spotify. Original art and lo-fi music; the optional Drake station is the official Spotify player.'),
     );
     screen.append(logo, card);
     screen.hidden = false;

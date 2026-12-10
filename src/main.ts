@@ -246,6 +246,8 @@ function boot(): void {
     else nextPrompt();
   };
 
+  ui.onStation = (spotify) => radio.setMusicEnabled(!spotify);
+
   ui.onMute = () => {
     muted = !muted;
     saveMuted(muted);

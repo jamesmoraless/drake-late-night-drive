@@ -184,6 +184,15 @@ test('plays a full day from Humber Bay to the CN Tower', async ({ page, context 
   });
   expect(new Set(requests.map((r) => r.deviceId)).size).toBe(1);
 
+  // --- Drake station: the Spotify player only loads when asked for ---------
+  await expect(page.locator('.spotify iframe')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Play Drake on Spotify' }).click();
+  await expect(page.locator('.spotify iframe')).toHaveAttribute('src', /^https:\/\/open\.spotify\.com\/embed\/playlist\//);
+  await expect(page.locator('.radio .station')).toHaveText('SPOTIFY');
+  await page.screenshot({ path: `${SHOTS}/13-drake-station-spotify.png` });
+  await page.getByRole('button', { name: 'Back to the lo-fi station' }).click();
+  await expect(page.locator('.spotify iframe')).toHaveCount(0);
+
   // --- Home goes back to the title screen, and the result is still there --
   await page.getByRole('button', { name: 'Home' }).click();
   await waitForPhase(page, 'title');
