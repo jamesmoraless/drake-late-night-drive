@@ -1,0 +1,53 @@
+# Decisions
+
+Calls made while building from SPEC.md, where the spec left room or two parts pulled against each other.
+
+## Game rules
+
+- **Route landmarks.** The spec names four end points (Ontario Place, Fort York, Rogers Centre, CN Tower). A weak run can stop short of Ontario Place, so the route has seven stretches: Humber Bay (0 km), Sunnyside (1.2), Ontario Place (2.6), Exhibition Place (3.8), Fort York (5.0), Rogers Centre (6.4), CN Tower (7.4). The route is 8 km.
+- **The CN Tower stretch starts at 7.4 km.** Five answers cap out at 12.5 km, but a day with one stall and one obvious answer tops out near 7.7 km. Starting the tower stretch at 7.4 km keeps the finish reachable without a perfect run.
+- **Score is capped at the route length.** Total distance is clamped to 8.00 km. Reaching the tower is the win, and the percentile compares clamped totals.
+- **Distance curve.** `km = 0.15 + 2.35 * e^(-8p)` where `p` is popularity. It gives about 0.17 km for an obvious answer (60%), 2.15 km for a very rare one (2%) and exactly 2.5 km at the cap.
+- **Rarity blend.** Linear weight `min(1, total / 30)` on the real share, the rest on the model's baseline. With one answer in, the real share is 100% and meaningless, so the baseline carries the early part of the day.
+- **Invalid answers count as drivers.** The prompt's daily total includes players who stalled, so "12% of drivers said this" is a share of everyone who answered.
+- **Percentile.** The share of today's other finished drivers you went further than. The first finisher of the day sees a "check back later" line instead of a number.
+- **Tiers.** Stall, obvious (30%+), solid (10 to 30%), rare (3 to 10%) and deep cut (under 3%). Rare and deep cut get the speed burst. The share string uses 🟥 ⬜ 🟨 🟩 🟪.
+- **Launch date is 2026-12-01** (day #1), so the archive has past days from the start.
+- **Daily picker.** The pool is shuffled once per cycle with a PRNG seeded by the cycle number, then dealt five a day. With 111 prompts in rotation a cycle is 22 days. The one leftover prompt sits out that cycle.
+- **Archive runs** are validated by the same function but never write counts, submissions or runs, and get no percentile or share string.
+
+## Prompts
+
+- **111 of 120 prompts are in rotation.** Nine are flagged `needs_review` and left out: p053, p054, p055, p056, p060, p090, p091, p098 and p101.
+- **The spec's own example "Name a Drake song that mentions a Toronto neighbourhood or street" (p101) is flagged out.** Only four answers could be verified with confidence, which is too few for an open-ended prompt. The other three spec examples are in rotation (p001, p041, p081).
+- **Beef prompts** only ask for publicly released names, track titles or dates. Every one tells the judge never to treat a diss-track allegation as fact, and a unit test enforces that wording. The judge's system prompt repeats the rule.
+- **About half of the Toronto category is general Toronto knowledge** (streets, stations, teams, the Gardiner itself) to keep answer pools large and verifiable.
+- **Worth a human pass before launch:** p032, p064 and p106 lean on 2025 facts. p018, p039 and p092 have small answer pools.
+- **Example answers never ship to the browser.** A Vite virtual module (`virtual:prompts`) exposes only id, category and prompt text for prompts in rotation.
+
+## Server
+
+- **Validity cache key.** The spec says to cache per (prompt_id, canonical_answer), but the canonical name is only known after the model call. The cache is keyed on the normalized text the player typed, and a valid verdict is also stored under the normalized canonical name.
+- **Model.** `claude-haiku-5-5`, the newest Haiku, with structured output and low effort. A refusal or unparseable output is treated as an invalid answer rather than a server error.
+- **Extra tables beyond `answer_counts`.** `prompt_totals`, `validity_cache`, `submissions`, `player_runs` and `rate_limits`. Counting and scoring go through two RPC functions so increments are atomic and replays are idempotent.
+- **One counted answer per device per prompt per day,** enforced server-side. A repeat submit returns the stored result.
+- **Rate limit.** 30 requests per minute per IP, fixed window, stored in Postgres because serverless instances share no memory. IPs are stored only as a salted SHA-256 hash.
+- **The server checks the date.** A daily submit must match today's date in Toronto and the prompt must be one of that day's five.
+- **Player answers are untrusted.** They are length-capped, stripped of control characters, passed to the model as JSON data, and only ever rendered with `textContent`.
+
+## Local dev and tests
+
+- **`npm run dev` has a built-in mock API.** It runs the real submit handler with an in-memory store and judges answers against each prompt's examples, so the game is playable with no keys. `vercel dev` runs the real function.
+- **The submit handler takes its judge and store as arguments,** so the whole flow is unit-tested without network access.
+- **The migration was run against a throwaway local Postgres** to check the RPCs, the idempotency, the rate limit, and that `anon` is denied.
+- **The Playwright run mocks `/api/submit`** with obvious, rare, invalid, rare, rare. That lands at 7.51 km, in the CN Tower stretch, with one stall on the way.
+
+## Look and sound
+
+- **Original geometry for real landmarks.** The CN Tower, Rogers Centre dome, Ontario Place dome and pods, Exhibition gate, wind turbine, Ferris wheel and Fort York are simple low-poly shapes built in code. No logos, photos or third-party assets.
+- **The tower ignores fog.** Everything else fades into heavy distance fog and is discarded once fully fogged, so the tower is visible from the first kilometre and grows as you approach.
+- **Renders at about 480 lines** on the short side and scales up with pixelated filtering, for the PS2 look and for 60 fps on modest hardware.
+- **Fonts.** Rubik Dirt for the title and stamps, Chakra Petch for the HUD. Both are free Google Fonts. Numbers use Chakra Petch because Rubik Dirt digits were hard to read at HUD sizes.
+- **Radio.** "Lakeshore 104.6" is a made-up station. The loop is a four-bar progression at 74 bpm synthesised with WebAudio: detuned triangle keys, sine bass, noise drums and vinyl crackle. Audio starts on the first tap and the mute setting is remembered.
+- **The player's car** is an original boxy coupe. Traffic keeps to the other two eastbound lanes so nothing has to dodge.
+- **Mobile.** In portrait the HUD stacks, the camera frames the car above the prompt panel, and the panel lifts above the on-screen keyboard.
