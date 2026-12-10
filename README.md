@@ -50,7 +50,7 @@ Every screenshot is saved by the Playwright run (`npm run e2e`).
 
 1. The car idles at Humber Bay. A prompt appears with a text box. You give one answer.
 2. The answer is checked for validity, then the rarity is revealed ("12% of drivers said this"), then the car drives a distance based on that rarity. Rare answers get a speed burst.
-3. After prompt 5 you see your final distance, where you ended up on the route, how your drive compares with every drive so far (see Stats), a share string (copy it, or on a phone send it through the system share sheet) and a countdown to tomorrow's prompts.
+3. After prompt 5 you see your final distance, where you ended up on the route, how you did against today's drivers (see Daily stats), a share string (copy it, or on a phone send it through the system share sheet) and a countdown to tomorrow's prompts.
 4. One play per day, tracked with localStorage and an anonymous device id. Archive mode replays past days without scoring.
 
 ### Rarity tiers
@@ -75,15 +75,15 @@ The CN Tower is at 7.4 km. Three rare answers and two solid ones get there. The 
 
 The driver is an original blocky figure in a red puffer jacket. Reopening a finished day shows him where he ended up.
 
-### Stats
+### Daily stats
 
-There is no named leaderboard: players are anonymous. Instead the results card compares your drive with every finished drive since launch, by anyone, on any day:
+There is no named leaderboard: players are anonymous. Instead the results card compares you with everyone who finished that day:
 
-- Your rank ("#38 of 1,284 all time") and the share of other drives you beat.
-- The all-time average distance, the best ever, and how many drives reached the tower.
-- A chart of where every finished drive ended up, in half-kilometre steps from 0 to 8 km, with a bell curve drawn from the average and standard deviation and a marker for your drive ("2.0 standard deviations above the all-time average").
+- Your rank ("#38 of 1,284") and the share of drivers you beat.
+- Today's average distance, today's best, and how many drivers reached the tower.
+- A chart of where the finished drivers ended up, in half-kilometre steps from 0 to 8 km, with a bell curve drawn from the day's average and standard deviation and a marker for your drive ("2.0 standard deviations above today's average").
 
-The bars are real counts. The bell curve is a summary laid over them and only appears once five drives have finished. The stats are a snapshot from the moment you finish. If the all-time function is not installed, the card falls back to that day's drivers only.
+The bars are real counts. The bell curve is a summary laid over them and only appears once five drivers have finished. The stats are a snapshot from the moment you finish.
 
 ### Garage
 
@@ -125,7 +125,7 @@ shared/garage.ts         Cars and their unlock rules
 data/prompts.json        120 prompts
 data/cars.json           The ten garage cars
 src/                     The game: world, cars, garage, traffic, HUD, audio, settings, storage
-supabase/migrations/     Schema, RLS and RPC functions (three files, applied in order)
+supabase/migrations/     Schema, RLS and RPC functions (two files, applied in order)
 tests/                   Unit tests (Vitest)
 e2e/                     Browser tests in headless Chromium (Playwright)
 screenshots/             Saved by the Playwright run
@@ -173,7 +173,7 @@ Set these in `.env.local` for `vercel dev` and in the Vercel project settings fo
 ## Supabase setup
 
 1. Create a Supabase project.
-2. Apply both migrations in `supabase/migrations/`, in filename order: `20261210000000_late_night_drive.sql` (tables, RLS and scoring functions), then `20261211000000_daily_stats.sql` (daily stats, used as a fallback), then `20261212000000_all_time_stats.sql` (all-time stats). Without the last two the game works but shows no stats. Either paste each file into the SQL editor, or with the Supabase CLI:
+2. Apply both migrations in `supabase/migrations/`, in filename order: `20261210000000_late_night_drive.sql` (tables, RLS and scoring functions), then `20261211000000_daily_stats.sql` (the read-only daily stats function). Without the second one the game works but shows no stats. Either paste each file into the SQL editor, or with the Supabase CLI:
 
    ```bash
    supabase link --project-ref <your-project-ref>
@@ -198,7 +198,7 @@ From the CLI: `vercel` for a preview, `vercel --prod` for production.
 - **Counting.** Each valid answer increments `answer_counts(date, prompt_id, canonical_answer, count)`. Every answer, valid or not, increments the prompt's daily total. One counted answer per device per prompt per day.
 - **Rarity.** Popularity is a blend of the real share among the other drivers and the model's baseline. The real share's weight is `min(1, others / 30)`, so real counts take over completely once 30 other drivers have answered.
 - **Distance.** `km = 0.2 + 2.3 * e^(-6 * popularity)`, capped at 2.5 km per prompt. About 0.26 km at 60% popularity, 1.32 km at 12%, 2.24 km at 2%. The route is 8 km and the CN Tower is at 7.4 km. The tier table is under How it plays.
-- **Stats.** When a device's fifth answer is scored, the function also returns the all-time field from `player_runs` (every finished run on any day): finished count, rank, average, standard deviation, best, tower count and a 16-bucket histogram. Distances are capped at 8 km. If the stats query fails the answer is still returned, without stats.
+- **Daily stats.** When a device's fifth answer is scored, the function also returns that day's field from `player_runs`: finished count, rank, average, standard deviation, best, tower count and a 16-bucket histogram. Distances are capped at 8 km. If the stats query fails the answer is still returned, without stats.
 - **Rate limit.** 30 requests per minute per IP, stored as a salted hash.
 
 ## Prompts

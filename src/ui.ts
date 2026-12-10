@@ -57,12 +57,11 @@ function svg(tag: string, attributes: Record<string, string | number>, text?: st
 }
 
 /**
- * The field (all time, or one day for older results): rank and averages, then a histogram of where the finished
+ * Today's field: rank and averages, then a histogram of where the finished
  * drivers ended up, with a bell curve drawn from their average and spread and
  * a marker for this drive.
  */
 function fieldStats(stats: DayStats, myKm: number): HTMLElement {
-  const allTime = stats.scope === 'all';
   const box = el('div', 'field');
   box.dataset.testid = 'field-stats';
   const facts = el('div', 'facts');
@@ -71,9 +70,9 @@ function fieldStats(stats: DayStats, myKm: number): HTMLElement {
     item.append(el('b', '', value), el('span', '', label));
     facts.append(item);
   };
-  fact(`#${stats.rank.toLocaleString()}`, `of ${stats.finished.toLocaleString()}${allTime ? ' all time' : ''}`);
+  fact(`#${stats.rank.toLocaleString()}`, `of ${stats.finished.toLocaleString()}`);
   fact(`${stats.averageKm.toFixed(2)} km`, 'average');
-  fact(`${stats.bestKm.toFixed(2)} km`, allTime ? 'best ever' : 'best today');
+  fact(`${stats.bestKm.toFixed(2)} km`, 'best today');
   fact(stats.reachedTower.toLocaleString(), 'reached the tower');
   box.append(facts);
 
@@ -98,9 +97,9 @@ function fieldStats(stats: DayStats, myKm: number): HTMLElement {
     z === null
       ? ''
       : Math.abs(z) < 0.05
-        ? `Right on ${allTime ? 'the all-time' : 'today\u2019s'} average.`
-        : `${Math.abs(z).toFixed(1)} standard deviations ${z > 0 ? 'above' : 'below'} ${allTime ? 'the all-time' : 'today\u2019s'} average.`;
-  chart.setAttribute('aria-label', `${allTime ? 'All finished drives' : 'Finished drivers'} by distance, in half-kilometre steps from 0 to 8 km. You drove ${myKm.toFixed(2)} km. ${zText}`);
+        ? 'Right on today\u2019s average.'
+        : `${Math.abs(z).toFixed(1)} standard deviations ${z > 0 ? 'above' : 'below'} today\u2019s average.`;
+  chart.setAttribute('aria-label', `Finished drivers by distance, in half-kilometre steps from 0 to 8 km. You drove ${myKm.toFixed(2)} km. ${zText}`);
   stats.histogram.forEach((count, i) => {
     const x = xOf(i * STATS_BUCKET_KM) + 1;
     const width = xOf((i + 1) * STATS_BUCKET_KM) - xOf(i * STATS_BUCKET_KM) - 2;
@@ -108,7 +107,7 @@ function fieldStats(stats: DayStats, myKm: number): HTMLElement {
     const bar = svg('rect', { x, y, width, height: base - y, class: i === myBucket ? 'bar mine' : 'bar' });
     const from = (i * STATS_BUCKET_KM).toFixed(1);
     const to = ((i + 1) * STATS_BUCKET_KM).toFixed(1);
-    bar.append(svg('title', {}, `${from} to ${to} km: ${count.toLocaleString()} ${allTime ? (count === 1 ? 'drive' : 'drives') : count === 1 ? 'driver' : 'drivers'}`));
+    bar.append(svg('title', {}, `${from} to ${to} km: ${count.toLocaleString()} ${count === 1 ? 'driver' : 'drivers'}`));
     chart.append(bar);
   });
   if (enough) {
@@ -127,18 +126,18 @@ function fieldStats(stats: DayStats, myKm: number): HTMLElement {
   const mx = xOf(myKm);
   chart.append(svg('line', { x1: mx, x2: mx, y1: 12, y2: base, class: 'you' }));
   chart.append(svg('text', { x: mx, y: 9, class: 'you-label', 'text-anchor': mx > W - 40 ? 'end' : mx < 40 ? 'start' : 'middle' }, 'You'));
-  box.append(el('div', 'chart-title', allTime ? 'Every finished drive by distance' : 'Today\u2019s finished drivers by distance'), chart);
+  box.append(el('div', 'chart-title', 'Today\u2019s finished drivers by distance'), chart);
   const key = el('div', 'key');
   const keyItem = (className: string, label: string) => {
     const item = el('span');
     item.append(el('i', className), document.createTextNode(label));
     key.append(item);
   };
-  keyItem('bars', allTime ? 'Drives' : 'Drivers');
+  keyItem('bars', 'Drivers');
   if (enough) keyItem('line', 'Bell curve from the average and spread');
   box.append(key);
   box.append(
-    el('div', 'sigma', enough ? `You: ${zText}` : 'The bell curve appears once at least five drives have finished.'),
+    el('div', 'sigma', enough ? `You: ${zText}` : 'The bell curve appears once at least five drivers have finished.'),
   );
   return box;
 }
@@ -532,10 +531,8 @@ export class UI {
     card.append(total, el('div', 'place', `${landmark.name}. ${landmark.blurb}`));
 
     if (!view.archive) {
-      const field = view.stats?.scope === 'all' && view.stats.finished >= 2 ? view.stats : null;
-      const rank = field
-        ? `You drove further than ${Math.round(((field.beaten ?? 0) / (field.finished - 1)) * 100)}% of all ${(field.finished - 1).toLocaleString()} other drives so far.`
-        : view.percentile === null
+      const rank =
+        view.percentile === null
           ? 'You’re one of the first drivers to finish today. Check back later for your rank.'
           : `You drove further than ${view.percentile}% of today’s ${view.finishedPlayers.toLocaleString()} drivers.`;
       const rankNode = el('div', 'rank', rank);

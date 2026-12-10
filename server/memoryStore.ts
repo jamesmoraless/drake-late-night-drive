@@ -94,8 +94,7 @@ export function createMemoryStore(options: { rateLimit?: number } = {}): MemoryS
       return summary(date, deviceId);
     },
     async getDayStats(date, deviceId) {
-      // Every finished drive, on any day.
-      const finished = [...runs.entries()].filter(([, r]) => r.answered >= 5);
+      const finished = [...runs.entries()].filter(([k, r]) => k.startsWith(`${date}|`) && r.answered >= 5);
       const mine = runs.get(`${date}|${deviceId}`);
       if (!finished.length || !mine) return null;
       const kms = finished.map(([, r]) => Math.min(r.totalKm, 8));
@@ -103,8 +102,6 @@ export function createMemoryStore(options: { rateLimit?: number } = {}): MemoryS
       const histogram = Array.from({ length: STATS_BUCKETS }, () => 0);
       for (const km of kms) histogram[Math.min(STATS_BUCKETS - 1, Math.floor(km / STATS_BUCKET_KM))]!++;
       return {
-        scope: 'all' as const,
-        beaten: kms.filter((km) => km < Math.min(mine.totalKm, 8)).length,
         finished: kms.length,
         rank: 1 + kms.filter((km) => km > Math.min(mine.totalKm, 8)).length,
         averageKm: average,
