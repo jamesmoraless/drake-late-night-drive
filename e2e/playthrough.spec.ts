@@ -301,6 +301,32 @@ test.describe('mobile portrait', () => {
     await page.waitForTimeout(600);
     await page.screenshot({ path: `${SHOTS}/12-mobile-portrait-prompt.png` });
   });
+
+  test('shares the result through the system share sheet', async ({ page }) => {
+    const date = torontoDate();
+    await page.addInitScript((day) => {
+      const a = { promptId: 'p', answer: 'a', canonical: 'a', valid: true, popularityPct: 12, distanceKm: 1.3, tier: 'solid' };
+      localStorage.setItem(`lnd:day:${day}`, JSON.stringify({ date: day, answers: [a, a, a, a, a], done: true, percentile: null, finishedPlayers: 0 }));
+      (window as unknown as { __shared: unknown[] }).__shared = [];
+      navigator.share = async (data) => {
+        (window as unknown as { __shared: unknown[] }).__shared.push(data);
+      };
+    }, date);
+    await page.goto('/');
+    await page.getByRole('button', { name: /results|drive/i }).first().tap();
+    const share = page.getByRole('button', { name: 'Share', exact: true });
+    await expect(share).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
+    const text = await page.getByTestId('share-text').innerText();
+    await share.tap();
+    expect(await page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared)).toEqual([{ text }]);
+    for (const name of ['Share', 'Copy', 'Archive', 'Home']) {
+      const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }
+    await page.screenshot({ path: `${SHOTS}/23-mobile-share-button.png` });
+  });
 });
 
 test('garage shows locked silhouettes and lets you pick an unlocked car', async ({ page }) => {

@@ -1468,3 +1468,19 @@ input:focus-visible {
     animation: none;
   }
 }
+
+/* Four buttons (Share, Copy, Archive, Home) on one row on a phone. */
+@media (max-width: 480px) {
+  .results .actions {
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .results .actions .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 13px;
+    padding: 0.6em 0.3em;
+    letter-spacing: 0.04em;
+  }
+}

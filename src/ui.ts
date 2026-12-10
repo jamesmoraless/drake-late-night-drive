@@ -563,12 +563,26 @@ export class UI {
       const share = el('pre', '', view.shareText);
       share.dataset.testid = 'share-text';
       card.append(share);
-      const copy = el('button', 'btn', 'Copy result');
+      const copyIt = () =>
+        void this.copy(view.shareText).then((ok) => this.toast(ok ? 'Copied. Go flex.' : 'Select the text above to copy it.'));
+      // Phones and tablets get the system share sheet first; copy stays as the second option.
+      const canShare = typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches;
+      if (canShare) {
+        const send = el('button', 'btn', 'Share');
+        send.type = 'button';
+        send.dataset.action = 'share';
+        send.addEventListener('click', () => {
+          navigator.share({ text: view.shareText }).catch((error: unknown) => {
+            // Closing the share sheet is not a failure. Anything else falls back to copying.
+            if (!(error instanceof DOMException && error.name === 'AbortError')) copyIt();
+          });
+        });
+        buttons.append(send);
+      }
+      const copy = el('button', canShare ? 'btn ghost' : 'btn', canShare ? 'Copy' : 'Copy result');
       copy.type = 'button';
       copy.dataset.action = 'copy';
-      copy.addEventListener('click', () => {
-        void this.copy(view.shareText).then((ok) => this.toast(ok ? 'Copied. Go flex.' : 'Select the text above to copy it.'));
-      });
+      copy.addEventListener('click', copyIt);
       buttons.append(copy);
     } else {
       const today = el('button', 'btn', 'Back to today');

@@ -66,4 +66,5 @@ Calls made while building from SPEC.md, where the spec left room or two parts pu
 - **Driver in the wheelchair (owner's request).** The Degrassi Chair now carries the same red-puffer figure, seated and pushing the rims. The figure moved to `src/world/figure.ts` and gained knees, which the seated poses in both endings also use. When an ending has him get out, the chair is left empty.
 - **Radio crackle.** The vinyl crackle was wired straight to the master output, so neither volume slider touched it. It now runs through the music bus (music slider and music toggle control it) at under half its old level.
 - **Minimise the Drake station (owner's request).** The Spotify player has a Hide player / Show player button. Hiding collapses the iframe to zero height rather than removing it, so playback continues.
+- **Native share (owner's request).** On touch devices whose browser supports it, the results card leads with a Share button that opens the system share sheet with the share string; Copy stays beside it. Desktop keeps Copy result only. If sharing fails for any reason other than the player closing the sheet, it falls back to copying.
 
