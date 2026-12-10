@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page, type Route } from '@playwright/test';
 import promptData from '../data/prompts.json' with { type: 'json' };
-import { dayNumber, pickDaily, torontoDate } from '../shared/daily';
+import { dayNumber, pickDaily, rotationPool, torontoDate } from '../shared/daily';
 import { distanceForPopularity, popularityPercent } from '../shared/rarity';
 import type { PromptRecord, SubmitRequest, SubmitResponse } from '../shared/types';
 
@@ -347,4 +347,49 @@ test('settings change the volume and picture, and are remembered', async ({ page
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.locator('input[name=music]')).toHaveValue('35');
   await expect(page.locator('input[name=scanlines]')).not.toBeChecked();
+});
+
+test('a day under 1 km ends with the walk of shame', async ({ page }) => {
+  // Four prompts already answered badly; the fifth is answered here, and is not valid either.
+  const date = torontoDate();
+  const prompts = pickDaily(date, rotationPool(promptData as PromptRecord[]));
+  await page.addInitScript(
+    ({ date, ids }) => {
+      const answers = ids.map((promptId: string, i: number) => ({
+        promptId,
+        answer: 'x',
+        canonical: 'x',
+        valid: i === 0,
+        popularityPct: 70,
+        distanceKm: i === 0 ? 0.24 : 0,
+        tier: i === 0 ? 'obvious' : 'stall',
+      }));
+      if (!localStorage.getItem(`lnd:day:${date}`)) {
+        localStorage.setItem(`lnd:day:${date}`, JSON.stringify({ date, answers, done: false, percentile: null, finishedPlayers: 0 }));
+      }
+    },
+    { date, ids: prompts.slice(0, 4).map((p) => p.id) },
+  );
+  await page.route('**/api/submit', (route: Route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ valid: false, canonicalAnswer: 'nope', popularity: 0, popularityPct: 0, distanceKm: 0, totalAnswers: 9, run: { totalKm: 0.24, answered: 5, percentile: 2, finishedPlayers: 40 } }),
+    }),
+  );
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Keep driving' }).click();
+  await waitForPhase(page, 'prompt');
+  await answer(page, 'no idea');
+  await waitForPhase(page, 'finish');
+  await page.waitForTimeout(2400);
+  await page.screenshot({ path: `${SHOTS}/21-walk-of-shame-kick.png` });
+  await waitForPhase(page, 'results');
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${SHOTS}/22-walk-of-shame-curb.png` });
+
+  // The same day unlocks the joke car.
+  await page.getByRole('button', { name: 'Home' }).click();
+  await page.getByRole('button', { name: 'Garage' }).click();
+  await page.getByRole('button', { name: 'Previous car' }).click();
+  await expect(page.locator('.garage h3')).toHaveText('Degrassi Chair');
 });

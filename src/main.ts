@@ -25,7 +25,7 @@ import {
 import './style.css';
 import { UI } from './ui';
 import { buildCar } from './world/car';
-import { CEREMONY, buildDriver } from './world/driver';
+import { CEREMONY, SHAME, buildDriver } from './world/driver';
 import { buildGarage } from './world/garage';
 import { PLAYER_LANE_X, UNITS_PER_KM, zOfKm } from './world/materials';
 import { buildTraffic } from './world/traffic';
@@ -51,6 +51,8 @@ interface Drive {
   resolve: () => void;
 }
 
+/** A finished day under this distance gets the walk of shame. */
+const SHAME_KM = 1;
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const sumKm = (answers: AnswerRecord[]) =>
@@ -166,18 +168,36 @@ function boot(): void {
     ui.hidePrompt(tiers(), session.prompts.length);
     persist(true);
     radio.finish();
-    if (landmarkAt(carKm).key !== 'cn-tower') {
+    const towerRun = landmarkAt(carKm).key === 'cn-tower';
+    const shameRun = carKm < SHAME_KM;
+    if (!towerRun && !shameRun) {
       await sleep(4200);
       showResults();
       return;
     }
-    // Made it to the tower: the driver gets out, dances, and takes his seat at the top.
     ceremonyStart = performance.now() / 1000;
     const run = ceremonyStart;
     const cue = async (at: number, action: () => void) => {
       await sleep(at * 1000 - (performance.now() / 1000 - run) * 1000);
       if (ceremonyStart === run && phase === 'finish') action();
     };
+    if (shameRun) {
+      // Under 1 km: the walk of shame. He kicks the tyre, regrets it, and sits on the curb.
+      const kick = () => {
+        radio.stall();
+        stalledUntil = performance.now() / 1000 + 0.45;
+      };
+      await cue(SHAME.out, () => ui.toast('That is it. He has had enough.'));
+      await cue(SHAME.kick1, kick);
+      await cue(SHAME.kick2, () => {
+        kick();
+        ui.toast('Not the car\'s fault.');
+      });
+      await cue(SHAME.sit, () => ui.toast('Rough night.'));
+      await cue(SHAME.total, () => showResults());
+      return;
+    }
+    // Made it to the tower: the driver gets out, dances, and takes his seat at the top.
     await cue(CEREMONY.out, () => ui.toast('Hold on. He is getting out.'));
     await cue(CEREMONY.crouch, () => {
       radio.rare();
@@ -414,10 +434,18 @@ function boot(): void {
     // Camera.
     const shake = settings.speedEffects ? boost * 0.07 : 0;
     const atTower = landmarkAt(carKm).key === 'cn-tower';
-    const ending = (phase === 'finish' || phase === 'results') && atTower;
-    const ceremonyTime = !ending ? null : ceremonyStart === null ? Infinity : now - ceremonyStart;
-    const driverLook = driver.update(now, ceremonyTime, car.group.position);
-    if (ending && driverLook && ceremonyTime !== null && ceremonyTime < CEREMONY.land) {
+    const over = phase === 'finish' || phase === 'results';
+    const ending = over && atTower;
+    const shame = over && !atTower && carKm < SHAME_KM && session.answers.length >= session.prompts.length;
+    const ceremonyTime = !ending && !shame ? null : ceremonyStart === null ? Infinity : now - ceremonyStart;
+    const driverLook = driver.update(now, ceremonyTime, car.group.position, shame ? 'shame' : 'tower');
+    if (shame && driverLook) {
+      // Stay low and close on him. In landscape he sits left of the results card.
+      const card = phase === 'results' && !portrait ? 1.9 : 0;
+      wantPosition.set(PLAYER_LANE_X - 2.4 + card * 0.4, 1.7, carZ + (portrait ? 12.5 : 11));
+      wantTarget.set(driverLook.x + card, driverLook.y + 0.9, driverLook.z);
+      fov += ((portrait ? 62 : 46) - fov) * Math.min(1, dt * 2.5);
+    } else if (ending && driverLook && ceremonyTime !== null && ceremonyTime < CEREMONY.land) {
       // Follow him: close on the dance, then pull back and up for the leap.
       const leaping = ceremonyTime > CEREMONY.crouch;
       wantPosition.set(PLAYER_LANE_X + (leaping ? 6.5 : -3.6), leaping ? 1.3 : 1.5, carZ + (leaping ? 11 : 6.2));
@@ -451,7 +479,7 @@ function boot(): void {
     }
     const follow = first ? 1 : Math.min(1, dt * (phase === 'driving' ? 9 : 2.2));
     cameraPosition.lerp(wantPosition, follow);
-    cameraTarget.lerp(wantTarget, first ? 1 : Math.min(1, dt * (ending && ceremonyStart !== null ? 4.5 : 2.2)));
+    cameraTarget.lerp(wantTarget, first ? 1 : Math.min(1, dt * ((ending || shame) && ceremonyStart !== null ? 4.5 : 2.2)));
     // Along the road the camera is locked to the car: at burst speed a lagging
     // camera or look-target would end up behind it and face the wrong way.
     if (phase !== 'finish' && phase !== 'results') {

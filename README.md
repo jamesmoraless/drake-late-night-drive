@@ -32,6 +32,10 @@ An unofficial fan-made trivia game. Not affiliated with or endorsed by Drake, OV
 | --- | --- |
 | ![Dance](screenshots/19-tower-ceremony-dance.png) | ![Leap](screenshots/20-tower-ceremony-leap.png) |
 
+| Walk of shame: kicking the tyre | Walk of shame: on the curb |
+| --- | --- |
+| ![Kick](screenshots/21-walk-of-shame-kick.png) | ![Curb](screenshots/22-walk-of-shame-curb.png) |
+
 | Drake station (Spotify embed) | Archive |
 | --- | --- |
 | ![Drake station](screenshots/13-drake-station-spotify.png) | ![Archive](screenshots/10-archive.png) |
@@ -61,7 +65,7 @@ The tier ladder is shown on the title screen and after every answer.
 | Obvious | 30% or more | 0.21 to 0.58 km |
 | Stalled | Not valid | 0 km |
 
-The CN Tower is at 7.4 km. Three rare answers and two solid ones get there. Make it and the driver gets out, does a two-step, leaps to the top of the tower and takes a seat. The road runs on to 8 km.
+The CN Tower is at 7.4 km. Three rare answers and two solid ones get there. Make it and the driver gets out, does a two-step, leaps to the top of the tower and takes a seat. Finish a day under 1 km and you get the walk of shame instead: he kicks the tyre, hops about holding his foot, and sits on the curb with his head in his hands. The road runs on to 8 km.
 
 ### Garage
 
