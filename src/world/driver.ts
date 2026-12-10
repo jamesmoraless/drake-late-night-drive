@@ -1,7 +1,7 @@
 /**
  * The tower finish: the driver hops out, does a little two-step, then leaps to
- * the top of the CN Tower and sits on the edge with his legs dangling, far too
- * big for the building. An original blocky figure in a red puffer jacket.
+ * the top of the CN Tower and sits on the edge of the pod with his legs
+ * dangling, a tiny figure against the sky. An original blocky figure in a red puffer jacket.
  */
 import * as THREE from 'three';
 import { TOWER_POSITION } from './world';
@@ -10,6 +10,9 @@ export type Ending = 'tower' | 'shame';
 
 export interface Driver {
   group: THREE.Group;
+  /** Where he sits on the pod roof, and the horizontal direction from the tower toward the car. */
+  seat: THREE.Vector3;
+  towardCar: THREE.Vector3;
   /**
    * t = seconds since the ending began (Infinity = already seated, null = hidden).
    * 'tower' is the leap to the top; 'shame' is the walk of shame after a day under 1 km.
@@ -22,8 +25,8 @@ export interface Driver {
 export const CEREMONY = { out: 0.8, dance: 3.0, crouch: 3.5, land: 6.1, total: 8.4 } as const;
 /** The walk of shame: out, two kicks at the tyre, a hop on the sore foot, a trudge, a seat on the curb. */
 export const SHAME = { out: 0.8, kick1: 1.7, kick2: 2.6, hop: 2.9, walk: 3.7, sit: 5.2, total: 7.6 } as const;
-/** How much bigger than life he is once seated. */
-const SEATED_SCALE = 19;
+/** Slightly bigger than life once seated, so he still reads as a tiny figure on the pod. */
+const SEATED_SCALE = 2.2;
 const POD_ROOF_Y = 208;
 const POD_EDGE = 18.5;
 
@@ -101,6 +104,8 @@ export function buildDriver(): Driver {
 
   return {
     group: root,
+    seat,
+    towardCar,
     update(time, t, car, ending = 'tower') {
       curb.visible = t !== null && ending === 'shame';
       if (t === null) {

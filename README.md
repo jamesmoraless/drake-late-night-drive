@@ -65,7 +65,7 @@ The tier ladder is shown on the title screen and after every answer.
 | Obvious | 30% or more | 0.21 to 0.58 km |
 | Stalled | Not valid | 0 km |
 
-The CN Tower is at 7.4 km. Three rare answers and two solid ones get there. Make it and the driver gets out, does a two-step, leaps to the top of the tower and takes a seat. Finish a day under 1 km and you get the walk of shame instead: he kicks the tyre, hops about holding his foot, and sits on the curb with his head in his hands. The road runs on to 8 km.
+The CN Tower is at 7.4 km. Three rare answers and two solid ones get there. Make it and the driver gets out, does a two-step, leaps to the top of the tower with the camera following, and takes a seat on the edge of the pod. Finish a day under 1 km and you get the walk of shame instead: he kicks the tyre, hops about holding his foot, and sits on the curb with his head in his hands. The road runs on to 8 km.
 
 ### Garage
 

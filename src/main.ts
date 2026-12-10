@@ -29,7 +29,7 @@ import { CEREMONY, SHAME, buildDriver } from './world/driver';
 import { buildGarage } from './world/garage';
 import { PLAYER_LANE_X, UNITS_PER_KM, zOfKm } from './world/materials';
 import { buildTraffic } from './world/traffic';
-import { TOWER_POSITION, buildWorld } from './world/world';
+import { buildWorld } from './world/world';
 
 type Phase = 'title' | 'garage' | 'prompt' | 'checking' | 'reveal' | 'driving' | 'finish' | 'results';
 
@@ -397,6 +397,7 @@ function boot(): void {
   const cameraTarget = new THREE.Vector3(PLAYER_LANE_X, 1.5, -20);
   const wantPosition = new THREE.Vector3();
   const wantTarget = new THREE.Vector3();
+  const side = new THREE.Vector3();
   let first = true;
   let last = performance.now() / 1000;
   let fov = 62;
@@ -439,25 +440,44 @@ function boot(): void {
     const shame = over && !atTower && carKm < SHAME_KM && session.answers.length >= session.prompts.length;
     const ceremonyTime = !ending && !shame ? null : ceremonyStart === null ? Infinity : now - ceremonyStart;
     const driverLook = driver.update(now, ceremonyTime, car.group.position, shame ? 'shame' : 'tower');
+    let chase = false;
     if (shame && driverLook) {
       // Stay low and close on him. In landscape he sits left of the results card.
       const card = phase === 'results' && !portrait ? 1.9 : 0;
       wantPosition.set(PLAYER_LANE_X - 2.4 + card * 0.4, 1.7, carZ + (portrait ? 12.5 : 11));
       wantTarget.set(driverLook.x + card, driverLook.y + 0.9, driverLook.z);
       fov += ((portrait ? 62 : 46) - fov) * Math.min(1, dt * 2.5);
-    } else if (ending && driverLook && ceremonyTime !== null && ceremonyTime < CEREMONY.land) {
-      // Follow him: close on the dance, then pull back and up for the leap.
-      const leaping = ceremonyTime > CEREMONY.crouch;
-      wantPosition.set(PLAYER_LANE_X + (leaping ? 6.5 : -3.6), leaping ? 1.3 : 1.5, carZ + (leaping ? 11 : 6.2));
+    } else if (ending && driverLook && ceremonyTime !== null && ceremonyTime < CEREMONY.crouch) {
+      // Close on the dance.
+      wantPosition.set(PLAYER_LANE_X - 3.6, 1.5, carZ + 6.2);
       wantTarget.copy(driverLook);
-      fov += ((portrait ? 80 : leaping ? 70 : 52) - fov) * Math.min(1, dt * 2.5);
+      fov += ((portrait ? 80 : 52) - fov) * Math.min(1, dt * 2.5);
+    } else if (ending && driverLook && ceremonyTime !== null && ceremonyTime < CEREMONY.land) {
+      // The leap: the camera goes up with him, just behind and below.
+      chase = true;
+      side.set(driver.towardCar.z, 0, -driver.towardCar.x);
+      wantPosition.copy(driverLook).addScaledVector(driver.towardCar, 15).addScaledVector(side, 6);
+      wantPosition.y -= 3;
+      wantTarget.copy(driverLook);
+      fov += ((portrait ? 78 : 62) - fov) * Math.min(1, dt * 2.5);
     } else if (ending) {
-      // Low and close, looking up: the tower fills the frame.
-      wantPosition.set(PLAYER_LANE_X + 5.2, 1.5, carZ + 8.5);
-      const reach = Math.hypot(TOWER_POSITION.x - wantPosition.x, TOWER_POSITION.z - wantPosition.z);
-      const lift = Math.min(portrait ? 140 : 126, Math.max(52, reach * 0.63));
-      wantTarget.set(TOWER_POSITION.x + (portrait ? 0 : reach * 0.18), lift, TOWER_POSITION.z);
-      fov += ((portrait ? 86 : 74) - fov) * Math.min(1, dt * 1.5);
+      // The album-cover shot: out past the pod and a little below it, looking
+      // back at a tiny figure sitting on the edge against the sky.
+      chase = ceremonyStart !== null;
+      side.set(driver.towardCar.z, 0, -driver.towardCar.x);
+      const out = portrait ? 62 : 52;
+      wantPosition.copy(driver.seat).addScaledVector(driver.towardCar, out).addScaledVector(side, out * 0.55);
+      wantPosition.y -= 9 + Math.sin(now * 0.25) * 1.2;
+      wantTarget.copy(driver.seat);
+      wantTarget.y -= portrait ? 8 : 3;
+      // In landscape the results card covers the right: slide him to the left of it
+      // by aiming the camera a little to his right.
+      if (phase === 'results' && !portrait) {
+        side.subVectors(wantTarget, wantPosition).setY(0).normalize();
+        wantTarget.x += -side.z * 13;
+        wantTarget.z += side.x * 13;
+      }
+      fov += ((portrait ? 54 : 40) - fov) * Math.min(1, dt * 1.5);
     } else if (phase === 'finish' || phase === 'results') {
       const a = now * 0.12;
       wantPosition.set(PLAYER_LANE_X - 4 + Math.sin(a) * 1.5, 2.6, carZ + 9.5);
@@ -477,9 +497,9 @@ function boot(): void {
       wantTarget.set(PLAYER_LANE_X - (portrait ? 0.6 : 1.8), 1.5, carZ - 18);
       fov += ((portrait ? 74 : 62) + pull * 16 - fov) * Math.min(1, dt * 4);
     }
-    const follow = first ? 1 : Math.min(1, dt * (phase === 'driving' ? 9 : 2.2));
+    const follow = first ? 1 : Math.min(1, dt * (chase ? 6 : phase === 'driving' ? 9 : 2.2));
     cameraPosition.lerp(wantPosition, follow);
-    cameraTarget.lerp(wantTarget, first ? 1 : Math.min(1, dt * ((ending || shame) && ceremonyStart !== null ? 4.5 : 2.2)));
+    cameraTarget.lerp(wantTarget, first ? 1 : Math.min(1, dt * (chase ? 7 : (ending || shame) && ceremonyStart !== null ? 4.5 : 2.2)));
     // Along the road the camera is locked to the car: at burst speed a lagging
     // camera or look-target would end up behind it and face the wrong way.
     if (phase !== 'finish' && phase !== 'results') {
