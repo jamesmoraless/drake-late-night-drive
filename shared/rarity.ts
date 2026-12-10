@@ -24,17 +24,21 @@ export interface PopularityInput {
 }
 
 /**
- * Blended popularity in 0..1: the share of drivers who "said this".
+ * Blended popularity in 0..1: the share of the *other* drivers who "said this".
  *
- * With few answers the real share is noise (the first driver of the day would
- * always be at 100%), so we lean on the model's baseline. The real share's
- * weight grows linearly and takes over completely at REAL_COUNT_THRESHOLD.
+ * Your own answer is left out of the real share. Counting it would put the
+ * first driver of the day at 100%, and on a quiet day it would stop even a
+ * one-of-a-kind answer from ever scoring as rare. With few other answers the
+ * real share is noise, so we lean on the model's baseline; the real share's
+ * weight grows linearly and takes over completely once REAL_COUNT_THRESHOLD
+ * other drivers have answered.
  */
 export function blendPopularity({ count, total, baselineObviousness }: PopularityInput): number {
   const baseline = clamp01(baselineObviousness / 100);
-  if (!(total > 0)) return baseline;
-  const realShare = clamp01(count / total);
-  const weight = clamp01(total / REAL_COUNT_THRESHOLD);
+  const others = Math.max(0, total - 1);
+  if (others === 0) return baseline;
+  const realShare = clamp01(Math.max(0, count - 1) / others);
+  const weight = clamp01(others / REAL_COUNT_THRESHOLD);
   return clamp01(weight * realShare + (1 - weight) * baseline);
 }
 
@@ -60,16 +64,47 @@ export function distanceForPopularity(popularity: number): number {
 
 export type Tier = 'stall' | 'obvious' | 'solid' | 'rare' | 'legendary';
 
+/** Popularity below `under` earns the tier. Checked rarest first. */
+export const TIER_BANDS: readonly { tier: Exclude<Tier, 'stall'>; under: number }[] = [
+  { tier: 'legendary', under: 0.03 },
+  { tier: 'rare', under: 0.1 },
+  { tier: 'solid', under: 0.3 },
+  { tier: 'obvious', under: Infinity },
+];
+
 /** Buckets used for the HUD colour, the speed burst and the share emoji. */
 export function tierFor(valid: boolean, popularity: number): Tier {
   if (!valid) return 'stall';
-  if (popularity < 0.03) return 'legendary';
-  if (popularity < 0.1) return 'rare';
-  if (popularity < 0.3) return 'solid';
-  return 'obvious';
+  return TIER_BANDS.find((band) => popularity < band.under)!.tier;
 }
 
-/** Whole percent for the reveal. Never shows 0% for an answer somebody gave. */
+export interface TierRung {
+  tier: Tier;
+  /** e.g. "Under 3%" */
+  share: string;
+  /** e.g. "2.00 to 2.50 km" */
+  km: string;
+}
+
+/** The tier ladder shown to players, rarest first, derived from the real curve. */
+export function tierLadder(): TierRung[] {
+  const rungs: TierRung[] = [];
+  let from = 0;
+  for (const band of TIER_BANDS) {
+    const to = Math.min(1, band.under);
+    const pct = (n: number) => `${Math.round(n * 100)}%`;
+    rungs.push({
+      tier: band.tier,
+      share: from === 0 ? `Under ${pct(to)}` : to === 1 ? `${pct(from)} or more` : `${pct(from)} to ${pct(to)}`,
+      km: `${distanceForPopularity(to).toFixed(2)} to ${distanceForPopularity(from).toFixed(2)} km`,
+    });
+    from = to;
+  }
+  rungs.push({ tier: 'stall', share: 'Not valid', km: '0 km' });
+  return rungs;
+}
+
+/** Whole percent for the reveal. 0 means "under 1%". */
 export function popularityPercent(popularity: number): number {
-  return Math.max(1, Math.round(clamp01(popularity) * 100));
+  return Math.round(clamp01(popularity) * 100);
 }

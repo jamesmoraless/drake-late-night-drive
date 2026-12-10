@@ -8,10 +8,10 @@ Calls made while building from SPEC.md, where the spec left room or two parts pu
 - **The CN Tower stretch starts at 7.4 km.** Five answers cap out at 12.5 km, but a day with one stall and one obvious answer tops out near 7.7 km. Starting the tower stretch at 7.4 km keeps the finish reachable without a perfect run.
 - **Score is capped at the route length.** Total distance is clamped to 8.00 km. Reaching the tower is the win, and the percentile compares clamped totals.
 - **Distance curve.** `km = 0.15 + 2.35 * e^(-8p)` where `p` is popularity. It gives about 0.17 km for an obvious answer (60%), 2.15 km for a very rare one (2%) and exactly 2.5 km at the cap.
-- **Rarity blend.** Linear weight `min(1, total / 30)` on the real share, the rest on the model's baseline. With one answer in, the real share is 100% and meaningless, so the baseline carries the early part of the day.
+- **Rarity blend.** The real share is measured against the *other* drivers: `(count - 1) / (total - 1)`, weighted `min(1, others / 30)`, with the rest on the model's baseline. Counting your own answer (the first version) put the first driver of the day at 100% and capped even a one-of-a-kind answer near 1.7 km on a quiet day, which made the tower unreachable in early play-testing.
 - **Invalid answers count as drivers.** The prompt's daily total includes players who stalled, so "12% of drivers said this" is a share of everyone who answered.
 - **Percentile.** The share of today's other finished drivers you went further than. The first finisher of the day sees a "check back later" line instead of a number.
-- **Tiers.** Stall, obvious (30%+), solid (10 to 30%), rare (3 to 10%) and deep cut (under 3%). Rare and deep cut get the speed burst. The share string uses 🟥 ⬜ 🟨 🟩 🟪.
+- **Tiers.** Stall, obvious (30%+), solid (10 to 30%), rare (3 to 10%) and deep cut (under 3%). Rare and deep cut get the speed burst. The share string uses 🟥 ⬜ 🟨 🟩 🟪. The tier ladder, with the distance each tier is worth, is shown on the title screen and after every answer, and the distance meter shows how far the tower still is.
 - **Launch date is 2026-12-01** (day #1), so the archive has past days from the start.
 - **Daily picker.** The pool is shuffled once per cycle with a PRNG seeded by the cycle number, then dealt five a day. With 111 prompts in rotation a cycle is 22 days. The one leftover prompt sits out that cycle.
 - **Archive runs** are validated by the same function but never write counts, submissions or runs, and get no percentile or share string.
@@ -28,7 +28,9 @@ Calls made while building from SPEC.md, where the spec left room or two parts pu
 ## Server
 
 - **Validity cache key.** The spec says to cache per (prompt_id, canonical_answer), but the canonical name is only known after the model call. The cache is keyed on the normalized text the player typed, and a valid verdict is also stored under the normalized canonical name.
-- **Model.** `claude-haiku-5-5`, the newest Haiku, with structured output and low effort. A refusal or unparseable output is treated as an invalid answer rather than a server error.
+- **Model.** `claude-haiku-5-5`, the newest Haiku. A refusal or unparseable output is treated as an invalid answer rather than a server error.
+- **Two-pass judging.** The first pass answers from the model's own knowledge and reports whether it is confident. The first version told it to reject anything it was unsure of, which stalled genuine deep cuts (found in play-testing with an obscure pre-fame Toronto feud). Now any answer it is unsure about goes to a second Haiku call with web search (up to 3 searches), which accepts the answer only if the search clearly supports it. Confident verdicts stay one fast call. If the web check fails, the answer stalls but the verdict is not cached, so the next attempt is checked again.
+- **Verdict cache is versioned.** Cache keys carry a `v2:` prefix, so verdicts cached by the stricter first judge are ignored without touching the database.
 - **Extra tables beyond `answer_counts`.** `prompt_totals`, `validity_cache`, `submissions`, `player_runs` and `rate_limits`. Counting and scoring go through two RPC functions so increments are atomic and replays are idempotent.
 - **One counted answer per device per prompt per day,** enforced server-side. A repeat submit returns the stored result.
 - **Rate limit.** 30 requests per minute per IP, fixed window, stored in Postgres because serverless instances share no memory. IPs are stored only as a salted SHA-256 hash.

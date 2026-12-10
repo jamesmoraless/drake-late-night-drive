@@ -103,9 +103,10 @@ From the CLI: `vercel` for a preview, `vercel --prod` for production.
 
 ## How scoring works
 
-- **Validation.** Claude Haiku returns JSON only: `{ valid, canonical_answer, baseline_obviousness }`. `canonical_answer` merges spellings, nicknames and typos into one name. Verdicts are cached per prompt and normalized answer, so repeat answers skip the model call.
+- **Validation.** Claude Haiku returns JSON only: `{ valid, canonical_answer, baseline_obviousness }`. `canonical_answer` merges spellings, nicknames and typos into one name. Verdicts are cached per prompt and normalized answer, so repeat answers skip the model call. Answers the model does not recognise get a second Haiku call with web search before a verdict is given, so real deep cuts are not rejected.
 - **Counting.** Each valid answer increments `answer_counts(date, prompt_id, canonical_answer, count)`. Every answer, valid or not, increments the prompt's daily total. One counted answer per device per prompt per day.
-- **Rarity.** Popularity is a blend of the real share (`count / total`) and the model's baseline. The real share's weight is `min(1, total / 30)`, so real counts take over completely at 30 answers.
+- **Rarity.** Popularity is a blend of the real share among the other drivers and the model's baseline. The real share's weight is `min(1, others / 30)`, so real counts take over completely once 30 other drivers have answered.
+- **Tiers.** Deep cut (under 3%, 2.00 to 2.50 km), rare (3 to 10%, 1.21 to 2.00 km), solid (10 to 30%, 0.36 to 1.21 km), obvious (30% or more, 0.15 to 0.36 km), stalled (0 km).
 - **Distance.** `km = 0.15 + 2.35 * e^(-8 * popularity)`, capped at 2.5 km per prompt. About 0.17 km at 60% popularity, 1.05 km at 12%, 2.15 km at 2%. The route is 8 km.
 - **Rate limit.** 30 requests per minute per IP, stored as a salted hash.
 

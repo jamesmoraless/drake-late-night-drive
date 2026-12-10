@@ -93,6 +93,9 @@ test('plays a full day from Humber Bay to the CN Tower', async ({ page, context 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Late Night Drive' })).toBeVisible();
   await expect(page.getByText(`Day #${dayNumber(date)}`)).toBeVisible();
+  // The tier ladder is on the title screen.
+  await expect(page.locator('.title-screen .ladder .rung')).toHaveCount(5);
+  await expect(page.locator('.title-screen .ladder')).toContainText('Under 3%');
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${SHOTS}/01-start-title.png` });
 
@@ -106,9 +109,10 @@ test('plays a full day from Humber Bay to the CN Tower', async ({ page, context 
 
   // --- Prompt 1: obvious answer barely moves the car ---------------------
   await answer(page, typed[0]!);
-  await expect(page.getByText('Valid', { exact: true })).toBeVisible();
+  await expect(page.locator('.reveal .stamp')).toHaveText('Valid');
   await expect(page.getByText('of drivers said this')).toBeVisible();
   await expect(page.getByText(`+${distances[0]!.toFixed(2)} km`)).toBeVisible();
+  await expect(page.locator('.reveal .ladder .rung.active')).toContainText('Obvious');
   await page.screenshot({ path: `${SHOTS}/03-rarity-reveal-obvious.png` });
   await waitForPhase(page, 'prompt');
   const afterObvious = await km(page);
@@ -129,7 +133,7 @@ test('plays a full day from Humber Bay to the CN Tower', async ({ page, context 
 
   // --- Prompt 3: invalid answer stalls the car ---------------------------
   await answer(page, typed[2]!);
-  await expect(page.getByText('Not valid', { exact: true })).toBeVisible();
+  await expect(page.locator('.reveal .stamp')).toHaveText('Not valid');
   await expect(page.getByText('Engine stalled')).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/06-invalid-answer-stall.png` });
   await waitForPhase(page, 'prompt');
@@ -179,6 +183,13 @@ test('plays a full day from Humber Bay to the CN Tower', async ({ page, context 
     expect(Object.keys(request).sort()).toEqual(['answer', 'date', 'deviceId', 'promptId']);
   });
   expect(new Set(requests.map((r) => r.deviceId)).size).toBe(1);
+
+  // --- Home goes back to the title screen, and the result is still there --
+  await page.getByRole('button', { name: 'Home' }).click();
+  await waitForPhase(page, 'title');
+  await expect(page.getByRole('heading', { name: 'Late Night Drive' })).toBeVisible();
+  await page.getByRole('button', { name: 'See your drive' }).click();
+  await waitForPhase(page, 'results');
 
   // --- One play per day: a reload goes straight back to the result -------
   await page.reload();

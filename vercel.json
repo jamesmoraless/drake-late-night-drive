@@ -4,6 +4,6 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/submit.ts": { "maxDuration": 20 }
+    "api/submit.ts": { "maxDuration": 60 }
   }
 }

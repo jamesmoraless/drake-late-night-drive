@@ -112,7 +112,7 @@ function boot(): void {
         shareText: shareText(session.date, tiers(), total, `${location.origin}${location.pathname}`),
         msUntilNext: () => msUntilNextToronto(),
       },
-      { onArchive: openArchive, onToday: () => startDaily() },
+      { onArchive: openArchive, onToday: () => startDaily(), onHome: () => showTitle() },
     );
   };
 
@@ -155,7 +155,7 @@ function boot(): void {
     nextPrompt();
   };
 
-  const showTitle = () => {
+  function showTitle(): void {
     phase = 'title';
     const saved = loadDay(today);
     carKm = saved ? sumKm(saved.answers) : 0;
@@ -166,7 +166,7 @@ function boot(): void {
       onStart: startDaily,
       onArchive: openArchive,
     });
-  };
+  }
 
   function openArchive(): void {
     ui.showArchive(today, startArchive, () => {
@@ -238,7 +238,7 @@ function boot(): void {
     } else if (burst) radio.rare();
     else radio.valid();
     await ui.showVerdict(record);
-    window.setTimeout(() => ui.hideReveal(), 900);
+    window.setTimeout(() => ui.hideReveal(), 1200);
     if (record.valid) await driveTo(record.distanceKm, burst);
     ui.hideReveal();
 

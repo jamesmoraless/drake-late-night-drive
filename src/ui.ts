@@ -1,6 +1,6 @@
 /** DOM overlay: title screen, HUD, answer reveal, results and archive. No user text is ever set as HTML. */
 import { addDays, dayIndex, dayNumber } from '../shared/daily';
-import type { Tier } from '../shared/rarity';
+import { tierLadder, type Tier } from '../shared/rarity';
 import { LANDMARKS, ROUTE_KM, landmarkAt } from '../shared/route';
 import type { PublicPrompt } from '../shared/types';
 import { createMinimap } from './minimap';
@@ -27,6 +27,20 @@ function formatDate(date: string): string {
   });
 }
 
+/** "12% of drivers said this", or "Under 1%" for a one-of-a-kind answer. */
+const shareLabel = (pct: number) => (pct < 1 ? 'Under 1%' : `${pct}%`);
+
+/** The tier ladder: what each rarity band is worth. `active` highlights one rung. */
+function ladder(active?: Tier): HTMLElement {
+  const list = el('ul', 'ladder');
+  for (const rung of tierLadder()) {
+    const item = el('li', `rung ${rung.tier}${rung.tier === active ? ' active' : ''}`);
+    item.append(el('i'), el('b', '', TIER_LABEL[rung.tier]), el('span', 'share', rung.share), el('span', 'km', rung.km));
+    list.append(item);
+  }
+  return list;
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 export interface ResultsView {
@@ -48,6 +62,8 @@ export class UI {
   private muteButton = el('button', 'btn small ghost mute', '\u266a');
   private zone = el('div', 'zone');
   private km = el('span');
+  private meterLabel = el('div', 'label', 'Distance');
+  private checkingTimer: number | null = null;
   private speed = el('div', 'speed');
   private barFill = el('i');
   private promptForm = el('form', 'prompt panel');
@@ -101,7 +117,7 @@ export class UI {
       tick.title = landmark.name;
       bar.append(tick);
     }
-    meter.append(el('div', 'label', 'Distance'), kmWrap, this.speed, bar);
+    meter.append(this.meterLabel, kmWrap, this.speed, bar);
 
     const meta = el('div', 'meta');
     meta.append(this.promptMeta, this.pips);
@@ -161,6 +177,8 @@ export class UI {
   setTelemetry(km: number, kmh: number, time: number): void {
     this.km.textContent = km.toFixed(2);
     this.speed.textContent = `${Math.round(kmh)} km/h`;
+    const left = ROUTE_KM - km;
+    this.meterLabel.textContent = left > 0.005 ? `${left.toFixed(2)} km to the tower` : 'At the tower';
     this.barFill.style.width = `${Math.min(100, (km / ROUTE_KM) * 100)}%`;
     const zone = landmarkAt(km).name;
     if (zone !== this.lastZone) {
@@ -185,11 +203,8 @@ export class UI {
     );
     const card = el('div', 'title-bottom panel');
     card.append(
-      el(
-        'p',
-        '',
-        'Five prompts. One answer each. The answers everybody gives barely move the car. The ones almost nobody thinks of send you flying east down the Gardiner. Wrong answers stall the engine.',
-      ),
+      el('p', '', 'Five prompts, one answer each. The rarer your answer, the further you drive. It is 8 km to the CN Tower.'),
+      ladder(),
     );
     const actions = el('div', 'actions');
     const start = el('button', 'btn', options.played ? 'See your drive' : options.inProgress ? 'Keep driving' : 'Start the drive');
@@ -256,16 +271,31 @@ export class UI {
 
   showChecking(): void {
     this.reveal.className = 'reveal checking';
-    this.reveal.replaceChildren(el('div', 'stamp', 'Checking…'));
+    const stamp = el('div', 'stamp', 'Checking…');
+    const note = el('div', 'canon');
+    this.reveal.replaceChildren(stamp, note);
     this.reveal.hidden = false;
+    // Answers the judge does not recognise get looked up, which takes longer.
+    this.clearCheckingTimer();
+    this.checkingTimer = window.setTimeout(() => {
+      stamp.textContent = 'Deep cut?';
+      note.textContent = 'Not one we know. Looking it up…';
+    }, 4000);
+  }
+
+  private clearCheckingTimer(): void {
+    if (this.checkingTimer !== null) window.clearTimeout(this.checkingTimer);
+    this.checkingTimer = null;
   }
 
   hideReveal(): void {
+    this.clearCheckingTimer();
     this.reveal.hidden = true;
   }
 
   /** Validity stamp, then the rarity count-up, then the distance. Resolves when the car should start moving. */
   async showVerdict(record: AnswerRecord): Promise<void> {
+    this.clearCheckingTimer();
     this.reveal.className = `reveal ${record.valid ? 'valid' : 'invalid'}`;
     const stamp = el('div', 'stamp', record.valid ? 'Valid' : 'Not valid');
     const canon = el('div', 'canon', record.canonical);
@@ -275,7 +305,7 @@ export class UI {
 
     if (!record.valid) {
       this.reveal.append(el('div', 'gain tier-stall', 'Engine stalled · +0.00 km'));
-      await sleep(1500);
+      await sleep(1700);
       return;
     }
 
@@ -286,19 +316,20 @@ export class UI {
     const steps = 14;
     for (let i = 1; i <= steps; i++) {
       // Spin through numbers before landing on the real one.
-      pct.textContent = `${i === steps ? record.popularityPct : Math.max(1, Math.round(Math.random() * 99))}%`;
+      pct.textContent = i === steps ? shareLabel(record.popularityPct) : `${Math.max(1, Math.round(Math.random() * 99))}%`;
       await sleep(45 + i * 5);
     }
     await sleep(350);
     this.reveal.append(
       el('div', `gain tier-${record.tier}`, `${TIER_LABEL[record.tier]} · +${record.distanceKm.toFixed(2)} km`),
+      ladder(record.tier),
     );
-    await sleep(900);
+    await sleep(1500);
   }
 
   // --- Results -------------------------------------------------------------
 
-  showResults(view: ResultsView, actions: { onArchive: () => void; onToday: () => void }): void {
+  showResults(view: ResultsView, actions: { onArchive: () => void; onToday: () => void; onHome: () => void }): void {
     this.hideScreens();
     this.hud.hidden = false;
     this.hud.classList.add('results-open');
@@ -335,7 +366,7 @@ export class UI {
         { stall: '#ff2a1e', obvious: '#f2e9d0', solid: '#ffd24a', rare: '#5fe08a', legendary: '#b98cff' }[answer.tier];
       const body = el('span', 'a', answer.canonical);
       const detail = answer.valid
-        ? `${TIER_LABEL[answer.tier]} · ${answer.popularityPct}% said this`
+        ? `${TIER_LABEL[answer.tier]} · ${shareLabel(answer.popularityPct)} said this`
         : 'Not valid · engine stalled';
       body.append(el('span', 'd', `${view.prompts[i]?.prompt ?? ''} — ${detail}`));
       item.append(chip, body, el('span', 'k', `+${answer.distanceKm.toFixed(2)}`));
@@ -366,7 +397,11 @@ export class UI {
     archive.dataset.action = 'archive';
     archive.addEventListener('click', actions.onArchive);
     if (dayIndex(view.date) < 1 && !view.archive) archive.disabled = true;
-    buttons.append(archive);
+    const home = el('button', 'btn ghost', 'Home');
+    home.type = 'button';
+    home.dataset.action = 'home';
+    home.addEventListener('click', actions.onHome);
+    buttons.append(archive, home);
     card.append(buttons);
 
     const next = el('div', 'next', 'Next prompts in');

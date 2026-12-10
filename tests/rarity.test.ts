@@ -7,36 +7,47 @@ import {
   popularityPercent,
   rarityFromPopularity,
   tierFor,
+  tierLadder,
 } from '../shared/rarity';
 import { LANDMARKS, ROUTE_KM, clampToRoute, landmarkAt } from '../shared/route';
 
 describe('rarity blend', () => {
-  it('uses only the model baseline when nobody has answered yet', () => {
+  it('uses only the model baseline when nobody else has answered yet', () => {
     expect(blendPopularity({ count: 0, total: 0, baselineObviousness: 40 })).toBeCloseTo(0.4);
+    // The first driver of the day: their own answer is not evidence that it is popular.
+    expect(blendPopularity({ count: 1, total: 1, baselineObviousness: 3 })).toBeCloseTo(0.03, 6);
   });
 
-  it('leans on the baseline for the first driver of the day', () => {
-    // The real share is 1/1 = 100%, which would be nonsense on its own.
-    const p = blendPopularity({ count: 1, total: 1, baselineObviousness: 3 });
-    expect(p).toBeCloseTo((1 / 30) * 1 + (29 / 30) * 0.03, 6);
-    expect(p).toBeLessThan(0.07);
-  });
-
-  it('is an even mix halfway to the threshold', () => {
-    const p = blendPopularity({ count: 3, total: REAL_COUNT_THRESHOLD / 2, baselineObviousness: 60 });
+  it('measures the real share against the other drivers, not yourself', () => {
+    // 15 others answered, 3 of them said the same thing.
+    const p = blendPopularity({ count: 4, total: 16, baselineObviousness: 60 });
     expect(p).toBeCloseTo(0.5 * (3 / 15) + 0.5 * 0.6, 6);
   });
 
-  it('lets real counts take over completely at 30+ answers', () => {
-    expect(blendPopularity({ count: 6, total: 30, baselineObviousness: 90 })).toBeCloseTo(0.2, 6);
-    expect(blendPopularity({ count: 1, total: 200, baselineObviousness: 90 })).toBeCloseTo(0.005, 6);
-    expect(blendPopularity({ count: 150, total: 200, baselineObviousness: 0 })).toBeCloseTo(0.75, 6);
+  it('lets real counts take over completely once 30 others have answered', () => {
+    expect(REAL_COUNT_THRESHOLD).toBe(30);
+    expect(blendPopularity({ count: 7, total: 31, baselineObviousness: 90 })).toBeCloseTo(6 / 30, 6);
+    expect(blendPopularity({ count: 151, total: 201, baselineObviousness: 0 })).toBeCloseTo(0.75, 6);
+  });
+
+  it('scores a one-of-a-kind answer as the rarest possible once counts take over', () => {
+    expect(blendPopularity({ count: 1, total: 31, baselineObviousness: 90 })).toBe(0);
+    expect(distanceForPopularity(blendPopularity({ count: 1, total: 500, baselineObviousness: 50 }))).toBe(MAX_KM_PER_PROMPT);
+  });
+
+  it('lets a deep cut score as one even on a quiet day', () => {
+    // Second driver of the day, nobody else said it, model baseline 2%.
+    const p = blendPopularity({ count: 1, total: 2, baselineObviousness: 2 });
+    expect(p).toBeLessThan(0.03);
+    expect(tierFor(true, p)).toBe('legendary');
+    expect(distanceForPopularity(p)).toBeGreaterThan(2);
   });
 
   it('moves smoothly from baseline to real share as answers come in', () => {
     let previous = blendPopularity({ count: 0, total: 0, baselineObviousness: 80 });
-    for (let total = 1; total <= 40; total++) {
-      const p = blendPopularity({ count: Math.round(total * 0.1), total, baselineObviousness: 80 });
+    for (let total = 1; total <= 41; total++) {
+      const others = total - 1;
+      const p = blendPopularity({ count: 1 + Math.round(others * 0.1), total, baselineObviousness: 80 });
       expect(p).toBeLessThanOrEqual(previous + 0.06);
       previous = p;
     }
@@ -98,9 +109,22 @@ describe('tiers and display', () => {
     expect(tierFor(true, 0.01)).toBe('legendary');
   });
 
-  it('never shows 0% for an answer somebody gave', () => {
-    expect(popularityPercent(0.001)).toBe(1);
+  it('rounds the share to a whole percent, with 0 meaning under 1%', () => {
+    expect(popularityPercent(0.001)).toBe(0);
     expect(popularityPercent(0.124)).toBe(12);
+  });
+
+  it('publishes a tier ladder that matches the curve', () => {
+    const ladder = tierLadder();
+    expect(ladder.map((r) => r.tier)).toEqual(['legendary', 'rare', 'solid', 'obvious', 'stall']);
+    expect(ladder[0]).toEqual({ tier: 'legendary', share: 'Under 3%', km: '2.00 to 2.50 km' });
+    expect(ladder[1]).toMatchObject({ share: '3% to 10%', km: '1.21 to 2.00 km' });
+    expect(ladder[3]).toMatchObject({ share: '30% or more', km: '0.15 to 0.36 km' });
+    expect(ladder[4]).toEqual({ tier: 'stall', share: 'Not valid', km: '0 km' });
+  });
+
+  it('makes the tower reachable with four deep cuts and one stall', () => {
+    expect(4 * distanceForPopularity(0.02)).toBeGreaterThan(ROUTE_KM);
   });
 });
 

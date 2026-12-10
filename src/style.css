@@ -126,6 +126,11 @@ input:focus-visible {
   box-shadow: 4px 4px 0 var(--ink), 4px 4px 0 2px var(--dim);
 }
 
+.results .actions .btn {
+  font-size: 15px;
+  padding: 0.5em 0.8em;
+}
+
 .btn.small {
   font-size: 13px;
   padding: 0.45em 0.7em;
@@ -523,9 +528,16 @@ input:focus-visible {
   font-size: clamp(20px, 4.2vmin, 34px);
 }
 
-.reveal .tier-rare,
 .reveal .tier-legendary {
   color: var(--purple);
+}
+
+.reveal .tier-rare {
+  color: var(--green);
+}
+
+.reveal .tier-solid {
+  color: #ffd24a;
 }
 
 .reveal .tier-stall {
@@ -537,6 +549,86 @@ input:focus-visible {
     transform: rotate(-3deg) scale(2.4);
     opacity: 0;
   }
+}
+
+/* -------------------------------------------------------- Tier ladder */
+
+.ladder {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  text-align: left;
+  font-size: 13px;
+  text-shadow: none;
+}
+
+.ladder .rung {
+  display: grid;
+  grid-template-columns: 12px 5.4em 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 6px;
+  border: 2px solid transparent;
+}
+
+.ladder .rung i {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--ink);
+}
+
+.ladder .rung b {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.ladder .rung .share {
+  color: var(--dim);
+}
+
+.ladder .rung .km {
+  font-variant-numeric: tabular-nums;
+  color: var(--sodium);
+  font-weight: 700;
+}
+
+.ladder .legendary i {
+  background: var(--purple);
+}
+
+.ladder .rare i {
+  background: var(--green);
+}
+
+.ladder .solid i {
+  background: #ffd24a;
+}
+
+.ladder .obvious i {
+  background: var(--cream);
+}
+
+.ladder .stall i {
+  background: var(--tail);
+}
+
+.reveal .ladder {
+  display: inline-block;
+  margin: 10px auto 0;
+  padding: 6px;
+  min-width: min(88vw, 340px);
+  background: rgba(5, 6, 13, 0.86);
+  border: 3px solid var(--cream);
+}
+
+.reveal .ladder .rung {
+  opacity: 0.45;
+}
+
+.reveal .ladder .rung.active {
+  opacity: 1;
+  border-color: var(--sodium);
+  background: #1b1f33;
 }
 
 /* ------------------------------------------------------------ Screens */
@@ -845,10 +937,6 @@ input:focus-visible {
     padding: 6px 10px 8px;
   }
 
-  .meter .label {
-    display: none;
-  }
-
   .meter .km {
     font-size: 34px;
   }
@@ -872,7 +960,11 @@ input:focus-visible {
   }
 
   .reveal {
-    top: 34%;
+    top: 38%;
+  }
+
+  .meter .label {
+    grid-column: 1 / -1;
   }
 
   .results {

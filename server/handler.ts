@@ -12,6 +12,8 @@ export interface Verdict {
   canonicalAnswer: string;
   /** 0-100 */
   baselineObviousness: number;
+  /** False when the verdict is a fallback (e.g. the web check failed) and must not be cached. */
+  cacheable?: boolean;
 }
 
 export interface StoredSubmission {
@@ -68,6 +70,9 @@ export interface HandlerResult {
   status: number;
   body: SubmitResponse | SubmitError;
 }
+
+/** Bump to ignore every verdict cached by an older judge. v2: unsure answers are checked with web search. */
+export const VERDICT_CACHE_VERSION = 'v2';
 
 const DEVICE_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -127,21 +132,22 @@ export async function handleSubmit(rawBody: unknown, ipKey: string, deps: Handle
   }
 
   // Validity is cached per (prompt, normalized answer) so repeats skip the model call.
+  const versioned = (k: string) => `${VERDICT_CACHE_VERSION}:${k}`;
   const key = answerKey(answer);
-  let verdict = key ? await store.getCachedVerdict(promptId, key) : null;
+  let verdict = key ? await store.getCachedVerdict(promptId, versioned(key)) : null;
   if (!verdict) {
-    verdict = await judge(prompt, answer);
+    const judged = await judge(prompt, answer);
     verdict = {
-      valid: verdict.valid,
-      canonicalAnswer: cleanAnswer(verdict.canonicalAnswer) || answer,
-      baselineObviousness: Math.min(100, Math.max(0, Math.round(verdict.baselineObviousness))),
+      valid: judged.valid,
+      canonicalAnswer: cleanAnswer(judged.canonicalAnswer) || answer,
+      baselineObviousness: Math.min(100, Math.max(0, Math.round(judged.baselineObviousness))),
     };
-    if (key) {
-      await store.cacheVerdict(promptId, key, verdict);
+    if (key && judged.cacheable !== false) {
+      await store.cacheVerdict(promptId, versioned(key), verdict);
       // Also cache under the canonical spelling so "Views" hits after "veiws" taught us the name.
       const canonicalKey = answerKey(verdict.canonicalAnswer);
       if (verdict.valid && canonicalKey && canonicalKey !== key) {
-        await store.cacheVerdict(promptId, canonicalKey, verdict);
+        await store.cacheVerdict(promptId, versioned(canonicalKey), verdict);
       }
     }
   }
@@ -150,8 +156,9 @@ export async function handleSubmit(rawBody: unknown, ipKey: string, deps: Handle
     const counts = verdict.valid
       ? await store.peekCounts(date, promptId, verdict.canonicalAnswer)
       : { count: 0, total: 0 };
+    // Archive answers are never stored, so add this one on top of the day's real counts.
     const popularity = verdict.valid
-      ? blendPopularity({ ...counts, baselineObviousness: verdict.baselineObviousness })
+      ? blendPopularity({ count: counts.count + 1, total: counts.total + 1, baselineObviousness: verdict.baselineObviousness })
       : 0;
     return {
       status: 200,
