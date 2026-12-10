@@ -18,6 +18,7 @@ const TOWER_KM = LANDMARKS.find((landmark) => landmark.key === 'cn-tower')!.km;
 interface StatsRow {
   finished: number;
   player_rank: number;
+  beaten?: number;
   average_km: number;
   sd_km: number;
   best_km: number;
@@ -170,14 +171,21 @@ export function createSupabaseStore(url: string, serviceRoleKey: string): Store 
     },
 
     async getDayStats(date, deviceId): Promise<DayStats | null> {
-      const rows = check(
-        await db.rpc('get_day_stats', { p_date: date, p_device_id: deviceId, p_tower_km: TOWER_KM }),
-        'get_day_stats',
-      ) as StatsRow[] | null;
+      const args = { p_date: date, p_device_id: deviceId, p_tower_km: TOWER_KM };
+      // All-time stats need the third migration. Until it is applied, fall back to the daily ones.
+      let scope: 'all' | 'day' = 'all';
+      let result = await db.rpc('get_all_time_stats', args);
+      if (result.error) {
+        scope = 'day';
+        result = await db.rpc('get_day_stats', args);
+      }
+      const rows = check(result, scope === 'all' ? 'get_all_time_stats' : 'get_day_stats') as StatsRow[] | null;
       const row = rows?.[0];
       if (!row || !Number(row.finished)) return null;
       const histogram = Array.from({ length: STATS_BUCKETS }, (_, i) => Number(row.histogram?.[i] ?? 0));
       return {
+        scope,
+        ...(scope === 'all' ? { beaten: Number(row.beaten ?? 0) } : {}),
         finished: Number(row.finished),
         rank: Number(row.player_rank),
         averageKm: Number(row.average_km),

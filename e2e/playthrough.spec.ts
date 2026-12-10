@@ -64,6 +64,8 @@ async function mockSubmit(page: Page, requests: SubmitRequest[]) {
             stats:
               answered >= 5
                 ? {
+                    scope: 'all',
+                    beaten: 1246,
                     finished: 1284,
                     rank: 38,
                     averageKm: 4.12,
@@ -183,12 +185,13 @@ test('plays a full day from Humber Bay to the CN Tower', async ({ page, context 
   await waitForPhase(page, 'results');
   await expect(page.getByTestId('final-distance')).toContainText(expectedTotal.toFixed(2));
   await expect(page.getByText('CN Tower. You made it.')).toBeVisible();
-  await expect(page.getByTestId('percentile')).toContainText('further than 97% of today’s 1,284 drivers');
+  await expect(page.getByTestId('percentile')).toContainText('further than 97% of all 1,283 other drives');
   const share = await page.getByTestId('share-text').innerText();
   expect(share).toContain(`Drake: Late Night Drive #${dayNumber(date)}`);
   expect(share).toContain(`${expectedTotal.toFixed(2)} km → CN Tower`);
   expect(share).toContain('⬜🟪🟥🟪🟪');
   await expect(page.getByTestId('field-stats')).toContainText('#38');
+  await expect(page.getByTestId('field-stats')).toContainText('all-time average');
   await expect(page.getByTestId('field-stats')).toContainText('standard deviations above');
   await expect(page.getByTestId('countdown')).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
   await page.getByRole('button', { name: 'Copy result' }).click();

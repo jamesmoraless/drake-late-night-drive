@@ -36,8 +36,12 @@ export interface RunSummary {
   stats?: DayStats | null;
 }
 
-/** How today's finished drivers did. Distances are capped at the 8 km route. */
+/** The field a finished drive is compared with. Distances are capped at the 8 km route. */
 export interface DayStats {
+  /** 'all': every finished drive since launch. 'day' (or missing, in older saved results): that day only. */
+  scope?: 'all' | 'day';
+  /** Drives in the field that went less far than this one. Only sent with the all-time scope. */
+  beaten?: number;
   finished: number;
   /** 1 = furthest today. Ties share a rank. */
   rank: number;

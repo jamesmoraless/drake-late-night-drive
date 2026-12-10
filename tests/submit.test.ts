@@ -194,12 +194,30 @@ describe('POST /api/submit', () => {
     }
     const stats = last!.run!.stats!;
     expect(stats.finished).toBe(5);
+    expect(stats.scope).toBe('all');
+    expect(stats.beaten).toBeLessThanOrEqual(stats.finished - stats.rank); // equal unless someone tied
     expect(stats.histogram).toHaveLength(16);
     expect(stats.histogram.reduce((a, b) => a + b, 0)).toBe(5);
     expect(stats.rank).toBeGreaterThanOrEqual(1);
     expect(stats.rank).toBeLessThanOrEqual(5);
     expect(stats.bestKm).toBeGreaterThanOrEqual(6);
     expect(stats.sdKm).toBeGreaterThan(0);
+  });
+
+  it('compares a drive with every finished drive, not just today\'s', async () => {
+    const { store, submit } = setup();
+    // Three drives finished on earlier days.
+    for (let other = 0; other < 3; other++) {
+      for (let i = 0; i < 5; i++) {
+        await store.recordAnswer({ date: '2026-12-02', promptId: `old${i}`, deviceId: device(70 + other), valid: true, canonicalAnswer: 'x' });
+        await store.recordResult({ date: '2026-12-02', promptId: `old${i}`, deviceId: device(70 + other), popularity: 0.5, distanceKm: 0.1 });
+      }
+    }
+    let last;
+    for (const p of pickDaily(DATE, prompts)) last = ok(await submit({ date: DATE, promptId: p.id, answer: p.example_valid_answers[0]!, deviceId: device(1) }));
+    expect(last!.run!.stats!.finished).toBe(4);
+    expect(last!.run!.stats!.rank).toBe(1);
+    expect(last!.run!.stats!.beaten).toBe(3);
   });
 
   it('still answers when the stats lookup fails', async () => {
