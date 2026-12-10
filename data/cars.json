@@ -1,0 +1,92 @@
+[
+  {
+    "id": "bottom-sedan",
+    "name": "Bottom Sedan",
+    "inspired_by": "Started From the Bottom",
+    "unlock_rule": { "type": "default", "label": "Yours from the start" },
+    "top_speed": 180,
+    "handling_feel": "steady",
+    "description": "A 2000s mid-size four-door sedan in faded cream: a plain three-box shape with a short boot, a dark glass cabin, a full-width tail light bar and grey steel wheels."
+  },
+  {
+    "id": "ice-runner",
+    "name": "Ice Runner",
+    "inspired_by": "Iceman livestream",
+    "unlock_rule": { "type": "plays", "count": 1, "label": "Finish your first drive" },
+    "top_speed": 110,
+    "handling_feel": "heavy",
+    "description": "An unbranded white box truck: a small square cab ahead of a tall cargo box, pale blue frost creeping up the sides, icicles along the lower edge, a roll-up rear door and chunky dual-look wheels."
+  },
+  {
+    "id": "motto-classic",
+    "name": "Motto Classic",
+    "inspired_by": "The Motto",
+    "unlock_rule": { "type": "streak", "days": 3, "label": "Play 3 days in a row" },
+    "top_speed": 150,
+    "handling_feel": "bouncy",
+    "description": "A long, low 60s convertible in candy teal with chrome side strips, small tail fins, a white bench interior, whitewall tyres and lowrider suspension that hops."
+  },
+  {
+    "id": "continental-drop",
+    "name": "Continental Drop",
+    "inspired_by": "Started From the Bottom video",
+    "unlock_rule": { "type": "plays", "count": 5, "label": "Finish 5 drives" },
+    "top_speed": 240,
+    "handling_feel": "smooth",
+    "description": "A luxury grand touring convertible in silver: a long bonnet, a wide upright nose, a tan leather cabin open to the sky, a raked windscreen and a rounded rear deck."
+  },
+  {
+    "id": "starlight-phantom",
+    "name": "Starlight Phantom",
+    "inspired_by": "His Phantom",
+    "unlock_rule": { "type": "reach_km", "km": 6.4, "label": "Reach Rogers Centre in one day" },
+    "top_speed": 220,
+    "handling_feel": "floaty",
+    "description": "A tall, upright white luxury sedan with a slab bonnet, a chrome grille block, a long formal cabin and a dark glass roof scattered with tiny points of light like a starry headliner."
+  },
+  {
+    "id": "six-vision",
+    "name": "Six Vision",
+    "inspired_by": "Laugh Now Cry Later",
+    "unlock_rule": { "type": "streak", "days": 7, "label": "Play 7 days in a row" },
+    "top_speed": 260,
+    "handling_feel": "planted",
+    "description": "A very long futuristic coupe in deep crimson: an endless bonnet, a small cabin set far back, a tapering boat tail, covered wheels and a single thin tail light across the rear."
+  },
+  {
+    "id": "sticky-crawler",
+    "name": "Sticky Crawler",
+    "inspired_by": "Sticky",
+    "unlock_rule": { "type": "rare_answers_in_day", "count": 3, "label": "Get 3 rare answers in one day" },
+    "top_speed": 170,
+    "handling_feel": "rugged",
+    "description": "An off-road luxury concept in desert sand: a coupe body lifted high over oversized knobbly tyres, black arch flares, a skid plate, and a roof rack carrying a row of lamps."
+  },
+  {
+    "id": "wedge-40",
+    "name": "Wedge 40",
+    "inspired_by": "Janice STFU",
+    "unlock_rule": { "type": "reach_km", "km": 7.4, "label": "Reach the CN Tower once" },
+    "top_speed": 300,
+    "handling_feel": "twitchy",
+    "description": "An 80s Italian wedge supercar in red: one straight line from a knife-edge nose to a high square tail, side strakes, a flat engine cover and a tall rear wing."
+  },
+  {
+    "id": "upset-hyper",
+    "name": "Upset Hyper",
+    "inspired_by": "I'm Upset",
+    "unlock_rule": { "type": "streak", "days": 14, "label": "Play 14 days in a row" },
+    "top_speed": 420,
+    "handling_feel": "razor",
+    "description": "A yellow hypercar, the fastest in the garage: very low and wide, a pointed nose, a teardrop glass canopy, black side intakes, a carbon diffuser and a full-width wing."
+  },
+  {
+    "id": "degrassi-chair",
+    "name": "Degrassi Chair",
+    "inspired_by": "Degrassi: The Next Generation",
+    "unlock_rule": { "type": "under_km", "km": 1, "label": "Finish a day with under 1 km" },
+    "top_speed": 12,
+    "handling_feel": "wobbly",
+    "description": "A joke unlock: an empty manual wheelchair with a blue seat and backrest, two big spoked push wheels, two small front casters and a single red reflector."
+  }
+]

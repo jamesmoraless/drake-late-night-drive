@@ -1,5 +1,6 @@
 /** DOM overlay: title screen, HUD, answer reveal, results and archive. No user text is ever set as HTML. */
 import { addDays, dayIndex, dayNumber } from '../shared/daily';
+import { isUnlocked, unlockProgress, type CarRecord, type GarageStats } from '../shared/garage';
 import { tierLadder, type Tier } from '../shared/rarity';
 import { LANDMARKS, ROUTE_KM, landmarkAt } from '../shared/route';
 import type { PublicPrompt } from '../shared/types';
@@ -81,6 +82,8 @@ export class UI {
   private titleScreen = el('div', 'screen title-screen');
   private resultsScreen = el('div', 'screen results-screen');
   private archiveScreen = el('div', 'screen archive-screen');
+  private garageScreen = el('div', 'screen garage-screen');
+  private garageKeys: ((event: KeyboardEvent) => void) | null = null;
   private toastNode = el('div', 'toast');
   private drawMinimap: (km: number, time: number) => void;
   private countdownTimer: number | null = null;
@@ -167,7 +170,7 @@ export class UI {
     this.hud.append(top, bottom);
     this.reveal.setAttribute('aria-live', 'polite');
     this.toastNode.setAttribute('role', 'status');
-    for (const node of [this.hud, this.reveal, this.titleScreen, this.resultsScreen, this.archiveScreen, this.toastNode]) {
+    for (const node of [this.hud, this.reveal, this.titleScreen, this.resultsScreen, this.archiveScreen, this.garageScreen, this.toastNode]) {
       node.hidden = true;
       root.append(node);
     }
@@ -237,7 +240,15 @@ export class UI {
 
   // --- Title ---------------------------------------------------------------
 
-  showTitle(options: { date: string; played: boolean; inProgress: boolean; onStart: () => void; onArchive: () => void }): void {
+  showTitle(options: {
+    date: string;
+    played: boolean;
+    inProgress: boolean;
+    carName: string;
+    onStart: () => void;
+    onArchive: () => void;
+    onGarage: () => void;
+  }): void {
     this.hideScreens();
     this.hud.hidden = true;
     const screen = this.titleScreen;
@@ -263,7 +274,12 @@ export class UI {
     archive.dataset.action = 'archive';
     archive.addEventListener('click', options.onArchive);
     if (dayIndex(options.date) < 1) archive.disabled = true;
-    actions.append(start, archive);
+    const garage = el('button', 'btn ghost', 'Garage');
+    garage.type = 'button';
+    garage.dataset.action = 'garage';
+    garage.addEventListener('click', options.onGarage);
+    actions.append(start, garage, archive);
+    card.append(el('p', 'driving', `Tonight's car: ${options.carName}`));
     card.append(
       actions,
       el('p', 'fineprint', 'An unofficial fan-made trivia game. Not affiliated with or endorsed by Drake, OVO or Spotify. Original art and lo-fi music; the optional Drake station is the official Spotify player.'),
@@ -524,6 +540,115 @@ export class UI {
     screen.hidden = false;
   }
 
+  // --- Garage --------------------------------------------------------------
+
+  showGarage(options: {
+    cars: CarRecord[];
+    stats: GarageStats;
+    selectedId: string;
+    onView: (id: string) => void;
+    onSelect: (id: string) => void;
+    onBack: () => void;
+  }): void {
+    this.hideScreens();
+    this.hud.hidden = true;
+    const screen = this.garageScreen;
+    screen.replaceChildren();
+    const { cars, stats } = options;
+    let selectedId = options.selectedId;
+    let index = Math.max(0, cars.findIndex((car) => car.id === selectedId));
+
+    const unlockedCount = cars.filter((car) => isUnlocked(car.unlock_rule, stats)).length;
+    const header = el('div', 'garage-head');
+    header.append(el('h2', '', 'Garage'), el('div', 'count', `${unlockedCount} of ${cars.length} unlocked`));
+
+    const card = el('div', 'garage panel');
+    const name = el('h3');
+    const inspired = el('div', 'inspired');
+    const specs = el('div', 'specs');
+    const description = el('p', 'description');
+    const lock = el('div', 'lock');
+    const dots = el('div', 'dots');
+    const choose = el('button', 'btn');
+    choose.type = 'button';
+    choose.dataset.action = 'choose-car';
+    const previous = el('button', 'btn ghost', '‹');
+    previous.type = 'button';
+    previous.setAttribute('aria-label', 'Previous car');
+    const next = el('button', 'btn ghost', '›');
+    next.type = 'button';
+    next.setAttribute('aria-label', 'Next car');
+    const back = el('button', 'btn ghost', 'Back');
+    back.type = 'button';
+    back.dataset.action = 'garage-back';
+
+    const render = () => {
+      const car = cars[index]!;
+      const unlocked = isUnlocked(car.unlock_rule, stats);
+      screen.dataset.car = car.id;
+      screen.classList.toggle('locked', !unlocked);
+      name.textContent = unlocked ? car.name : `${car.name} · locked`;
+      inspired.textContent = `Inspired by: ${car.inspired_by}`;
+      specs.replaceChildren(
+        el('span', '', `Top speed ${car.top_speed} km/h`),
+        el('span', '', `Handling: ${car.handling_feel}`),
+      );
+      description.textContent = car.description;
+      lock.replaceChildren();
+      if (!unlocked) {
+        lock.append(el('b', '', `To unlock: ${car.unlock_rule.label}`), el('span', '', unlockProgress(car.unlock_rule, stats)));
+      }
+      lock.hidden = unlocked;
+      choose.disabled = !unlocked || car.id === selectedId;
+      choose.textContent = !unlocked ? 'Locked' : car.id === selectedId ? 'Your car' : 'Drive this one';
+      dots.replaceChildren();
+      cars.forEach((other, i) => {
+        const dot = el('button', `dot${i === index ? ' on' : ''}${isUnlocked(other.unlock_rule, stats) ? '' : ' shut'}${other.id === selectedId ? ' mine' : ''}`);
+        dot.type = 'button';
+        dot.setAttribute('aria-label', other.name);
+        dot.addEventListener('click', () => go(i));
+        dots.append(dot);
+      });
+      options.onView(car.id);
+    };
+    const go = (to: number) => {
+      index = (to + cars.length) % cars.length;
+      render();
+    };
+    previous.addEventListener('click', () => go(index - 1));
+    next.addEventListener('click', () => go(index + 1));
+    choose.addEventListener('click', () => {
+      selectedId = cars[index]!.id;
+      options.onSelect(selectedId);
+      render();
+    });
+    back.addEventListener('click', options.onBack);
+    this.garageKeys = (event) => {
+      if (event.key === 'ArrowLeft') go(index - 1);
+      else if (event.key === 'ArrowRight') go(index + 1);
+      else if (event.key === 'Escape') options.onBack();
+    };
+    window.addEventListener('keydown', this.garageKeys);
+
+    const nav = el('div', 'nav');
+    nav.append(previous, dots, next);
+    const actions = el('div', 'actions');
+    actions.append(choose, back);
+    card.append(
+      name,
+      inspired,
+      specs,
+      description,
+      lock,
+      nav,
+      actions,
+      el('p', 'fineprint', 'Cars change how the drive looks and feels. They never change your score.'),
+    );
+    screen.append(header, card);
+    screen.hidden = false;
+    render();
+  }
+
   toast(message: string): void {
     this.toastNode.textContent = message;
     this.toastNode.hidden = false;
@@ -540,6 +665,11 @@ export class UI {
     this.titleScreen.hidden = true;
     this.resultsScreen.hidden = true;
     this.archiveScreen.hidden = true;
+    this.garageScreen.hidden = true;
+    if (this.garageKeys) {
+      window.removeEventListener('keydown', this.garageKeys);
+      this.garageKeys = null;
+    }
   }
 
   get rootElement(): HTMLElement {

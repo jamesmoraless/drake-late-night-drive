@@ -273,3 +273,54 @@ test.describe('mobile portrait', () => {
     await page.screenshot({ path: `${SHOTS}/12-mobile-portrait-prompt.png` });
   });
 });
+
+test('garage shows locked silhouettes and lets you pick an unlocked car', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Garage' }).click();
+  await waitForPhase(page, 'garage');
+  await expect(page.locator('.garage-head .count')).toHaveText('1 of 10 unlocked');
+  await expect(page.locator('.garage h3')).toHaveText('Bottom Sedan');
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: `${SHOTS}/14-garage-starter-car.png` });
+
+  // The next car is locked: a silhouette plus its unlock rule.
+  await page.getByRole('button', { name: 'Next car' }).click();
+  await expect(page.locator('.garage h3')).toContainText('Ice Runner');
+  await expect(page.locator('.garage .lock')).toContainText('Finish your first drive');
+  await expect(page.locator('[data-action=choose-car]')).toBeDisabled();
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${SHOTS}/15-garage-locked-silhouette.png` });
+});
+
+test('an unlocked car can be chosen and is remembered', async ({ page }) => {
+  // Fourteen finished days in a row, with one tower run and three rare answers a day.
+  await page.addInitScript(() => {
+    const a = (tier: string, km: number) => ({ promptId: 'p', answer: 'a', canonical: 'a', valid: true, popularityPct: 1, distanceKm: km, tier });
+    for (let i = 0; i < 14; i++) {
+      const date = new Date(Date.UTC(2026, 10, 10 + i)).toISOString().slice(0, 10);
+      const answers = i === 0 ? [a('obvious', 0.3)] : [a('rare', 2.5), a('rare', 2.5), a('legendary', 2.5)];
+      localStorage.setItem(`lnd:day:${date}`, JSON.stringify({ date, answers, done: true, percentile: null, finishedPlayers: 0 }));
+    }
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Garage' }).click();
+  await expect(page.locator('.garage-head .count')).toHaveText('10 of 10 unlocked');
+  for (let i = 0; i < 8; i++) await page.getByRole('button', { name: 'Next car' }).click();
+  await expect(page.locator('.garage h3')).toHaveText('Upset Hyper');
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${SHOTS}/16-garage-upset-hyper.png` });
+  await page.locator('[data-action=choose-car]').click();
+  await expect(page.locator('[data-action=choose-car]')).toHaveText('Your car');
+  await page.locator('[data-action=garage-back]').click();
+  await waitForPhase(page, 'title');
+  await expect(page.getByText("Tonight's car: Upset Hyper")).toBeVisible();
+
+  await page.reload();
+  await waitForPhase(page, 'title');
+  await expect(page.getByText("Tonight's car: Upset Hyper")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __lnd: { car: string } }).__lnd.car)).toBe('upset-hyper');
+  await page.getByRole('button', { name: /Start the drive|Keep driving/ }).click();
+  await waitForPhase(page, 'prompt');
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${SHOTS}/17-driving-upset-hyper.png` });
+});

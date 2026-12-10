@@ -879,6 +879,152 @@ input:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.title-bottom .driving {
+  margin: 10px 0 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+
+/* ------------------------------------------------------------- Garage */
+
+.garage-screen {
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+  pointer-events: none !important;
+}
+
+.garage-screen > * {
+  pointer-events: auto;
+}
+
+.garage-head h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: clamp(34px, 8vmin, 64px);
+  line-height: 1;
+  color: var(--cream);
+  text-shadow: 4px 4px 0 var(--tail);
+}
+
+.garage-head .count {
+  margin-top: 6px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--sodium);
+}
+
+.garage {
+  width: min(100%, 520px);
+  padding: 12px 16px 14px;
+}
+
+.garage h3 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--sodium);
+}
+
+.garage-screen.locked .garage h3 {
+  color: var(--dim);
+}
+
+.garage .inspired {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.garage .specs {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.garage .description {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.garage .lock {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 2px dashed var(--sodium);
+  font-size: 13px;
+}
+
+.garage .lock b,
+.garage .lock span {
+  display: block;
+}
+
+.garage .lock span {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.garage .nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.garage .nav .btn {
+  font-size: 22px;
+  line-height: 1;
+  padding: 0.2em 0.6em;
+}
+
+.garage .dots {
+  display: flex;
+  gap: 6px;
+}
+
+.garage .dot {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 2px solid var(--cream);
+  background: var(--cream);
+  cursor: pointer;
+}
+
+.garage .dot.shut {
+  background: transparent;
+  border-color: var(--dim);
+}
+
+.garage .dot.mine {
+  background: var(--green);
+  border-color: var(--green);
+}
+
+.garage .dot.on {
+  outline: 2px solid var(--sodium);
+  outline-offset: 2px;
+}
+
+.garage .actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
 .archive-screen {
   align-items: center;
   justify-content: center;

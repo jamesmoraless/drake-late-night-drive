@@ -1,21 +1,34 @@
 import * as THREE from 'three';
 import publicPrompts from 'virtual:prompts';
 import { msUntilNextToronto, pickDaily, torontoDate } from '../shared/daily';
+import { CARS, DEFAULT_CAR_ID, carById, driveTimeScale, garageStats, isUnlocked, type DaySummary } from '../shared/garage';
 import { tierFor, type Tier } from '../shared/rarity';
 import { ROUTE_KM, clampToRoute, landmarkAt } from '../shared/route';
 import type { PublicPrompt } from '../shared/types';
 import { SubmitFailure, submitAnswer } from './api';
 import { Radio } from './audio';
 import { shareText } from './share';
-import { deviceId, loadDay, loadMuted, saveDay, saveMuted, type AnswerRecord, type DayState } from './storage';
+import {
+  deviceId,
+  loadAllDays,
+  loadCar,
+  loadDay,
+  loadMuted,
+  saveCar,
+  saveDay,
+  saveMuted,
+  type AnswerRecord,
+  type DayState,
+} from './storage';
 import './style.css';
 import { UI } from './ui';
 import { buildCar } from './world/car';
+import { buildGarage } from './world/garage';
 import { PLAYER_LANE_X, UNITS_PER_KM, zOfKm } from './world/materials';
 import { buildTraffic } from './world/traffic';
 import { TOWER_POSITION, buildWorld } from './world/world';
 
-type Phase = 'title' | 'prompt' | 'checking' | 'reveal' | 'driving' | 'finish' | 'results';
+type Phase = 'title' | 'garage' | 'prompt' | 'checking' | 'reveal' | 'driving' | 'finish' | 'results';
 
 interface Session {
   archive: boolean;
@@ -57,9 +70,29 @@ function boot(): void {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(62, 1, 0.5, 9000);
   const world = buildWorld(scene);
-  const car = buildCar();
+  const garage = buildGarage();
+
+  // --- Garage: which cars this browser has unlocked ------------------------
+  const toSummary = (day: DayState): DaySummary => ({
+    date: day.date,
+    done: day.done,
+    totalKm: sumKm(day.answers),
+    rareAnswers: day.answers.filter((a) => a.tier === 'rare' || a.tier === 'legendary').length,
+  });
+  const stats = () => garageStats(loadAllDays().map(toSummary));
+  const savedCar = carById(loadCar());
+  let carRecord = isUnlocked(savedCar.unlock_rule, stats()) ? savedCar : carById(DEFAULT_CAR_ID);
+  let car = buildCar(carRecord.id);
   car.group.position.set(PLAYER_LANE_X, 0, 0);
   scene.add(car.group);
+  const setPlayerCar = (id: string) => {
+    if (id === car.id) return;
+    scene.remove(car.group);
+    carRecord = carById(id);
+    car = buildCar(carRecord.id);
+    scene.add(car.group);
+    saveCar(carRecord.id);
+  };
   const traffic = buildTraffic(scene);
   const radio = new Radio();
 
@@ -163,8 +196,25 @@ function boot(): void {
       date: today,
       played: Boolean(saved?.done),
       inProgress: Boolean(saved && saved.answers.length > 0 && !saved.done),
+      carName: carRecord.name,
       onStart: startDaily,
       onArchive: openArchive,
+      onGarage: openGarage,
+    });
+  }
+
+  function openGarage(): void {
+    phase = 'garage';
+    const current = stats();
+    ui.showGarage({
+      cars: CARS,
+      stats: current,
+      selectedId: carRecord.id,
+      onView: (id) => garage.show(id, !isUnlocked(carById(id).unlock_rule, current)),
+      onSelect: (id) => {
+        if (isUnlocked(carById(id).unlock_rule, current)) setPlayerCar(id);
+      },
+      onBack: showTitle,
     });
   }
 
@@ -183,7 +233,7 @@ function boot(): void {
         return;
       }
       phase = 'driving';
-      drive = { from: carKm, to, start: performance.now() / 1000, duration: 2.4 + (to - carKm) * 1.7, boost: burst, resolve };
+      drive = { from: carKm, to, start: performance.now() / 1000, duration: (2.4 + (to - carKm) * 1.7) * driveTimeScale(carRecord.top_speed), boost: burst, resolve };
     });
 
   ui.onSubmit = async (answer) => {
@@ -271,6 +321,7 @@ function boot(): void {
     const bh = renderer.domElement.height;
     camera.setViewOffset(bw, bh * stretch, 0, bh * (stretch - 1), bw, bh);
     camera.updateProjectionMatrix();
+    garage.resize(bw, bh, portrait);
   };
   window.addEventListener('resize', resize);
   resize();
@@ -359,8 +410,12 @@ function boot(): void {
       camera.updateProjectionMatrix();
     }
 
-    ui.setTelemetry(carKm, Math.min(260, speed * 1.5), now);
-    renderer.render(scene, camera);
+    // The speedometer is flavour: it tops out at the car's own top speed.
+    ui.setTelemetry(carKm, Math.min(carRecord.top_speed, (speed * 0.8 * carRecord.top_speed) / 180), now);
+    if (phase === 'garage') {
+      garage.update(now, dt);
+      renderer.render(garage.scene, garage.camera);
+    } else renderer.render(scene, camera);
     requestAnimationFrame(frame);
   };
 
@@ -372,6 +427,9 @@ function boot(): void {
       },
       get km() {
         return carKm;
+      },
+      get car() {
+        return car.id;
       },
       get routeKm() {
         return ROUTE_KM;

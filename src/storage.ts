@@ -93,3 +93,31 @@ export function loadMuted(): boolean {
 export function saveMuted(muted: boolean): void {
   write('muted', muted ? '1' : '0');
 }
+
+/** Every stored daily drive on this browser, for the garage's unlock rules. */
+export function loadAllDays(): DayState[] {
+  const keys = new Set<string>();
+  for (const key of memory.keys()) if (key.startsWith('day:')) keys.add(key);
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key?.startsWith(`${PREFIX}day:`)) keys.add(key.slice(PREFIX.length));
+    }
+  } catch {
+    /* storage unavailable: only this session's days count */
+  }
+  const days: DayState[] = [];
+  for (const key of keys) {
+    const state = loadDay(key.slice('day:'.length));
+    if (state) days.push(state);
+  }
+  return days;
+}
+
+export function loadCar(): string | null {
+  return read('car');
+}
+
+export function saveCar(id: string): void {
+  write('car', id);
+}
