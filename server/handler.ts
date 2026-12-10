@@ -1,0 +1,195 @@
+/**
+ * Core of POST /api/submit, with the model and the database injected so the
+ * whole flow can be unit-tested without network access.
+ */
+import { LAUNCH_DATE, dayIndex, isDateString, pickDaily, torontoDate } from '../shared/daily.js';
+import { MAX_ANSWER_LENGTH, answerKey, cleanAnswer } from '../shared/normalize.js';
+import { blendPopularity, distanceForPopularity, popularityPercent } from '../shared/rarity.js';
+import type { PromptRecord, RunSummary, SubmitError, SubmitResponse } from '../shared/types.js';
+
+export interface Verdict {
+  valid: boolean;
+  canonicalAnswer: string;
+  /** 0-100 */
+  baselineObviousness: number;
+}
+
+export interface StoredSubmission {
+  valid: boolean;
+  canonicalAnswer: string;
+  popularity: number;
+  distanceKm: number;
+}
+
+export interface AnswerCounts {
+  /** Drivers who gave this canonical answer today. */
+  count: number;
+  /** Drivers who answered this prompt today. */
+  total: number;
+}
+
+export interface Store {
+  /** True if this caller is still under the per-IP limit. */
+  allowRequest(ipKey: string): Promise<boolean>;
+  getCachedVerdict(promptId: string, key: string): Promise<Verdict | null>;
+  cacheVerdict(promptId: string, key: string, verdict: Verdict): Promise<void>;
+  getSubmission(date: string, promptId: string, deviceId: string): Promise<StoredSubmission | null>;
+  /** Atomically counts this answer (once per device per prompt per day) and returns the new counts. */
+  recordAnswer(input: {
+    date: string;
+    promptId: string;
+    deviceId: string;
+    valid: boolean;
+    canonicalAnswer: string;
+  }): Promise<AnswerCounts>;
+  /** Stores the scored result and returns the driver's running total. */
+  recordResult(input: {
+    date: string;
+    promptId: string;
+    deviceId: string;
+    popularity: number;
+    distanceKm: number;
+  }): Promise<RunSummary>;
+  /** Read-only counts, used for archive replays. */
+  peekCounts(date: string, promptId: string, canonicalAnswer: string): Promise<AnswerCounts>;
+  getRun(date: string, deviceId: string): Promise<RunSummary | null>;
+}
+
+export type Judge = (prompt: PromptRecord, answer: string) => Promise<Verdict>;
+
+export interface HandlerDeps {
+  prompts: readonly PromptRecord[];
+  store: Store;
+  judge: Judge;
+  now?: () => Date;
+}
+
+export interface HandlerResult {
+  status: number;
+  body: SubmitResponse | SubmitError;
+}
+
+const DEVICE_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
+function fail(status: number, code: SubmitError['code'], error: string): HandlerResult {
+  return { status, body: { code, error } };
+}
+
+export async function handleSubmit(rawBody: unknown, ipKey: string, deps: HandlerDeps): Promise<HandlerResult> {
+  const { prompts, store, judge } = deps;
+  const now = deps.now ? deps.now() : new Date();
+
+  if (!(await store.allowRequest(ipKey))) {
+    return fail(429, 'rate_limited', 'Easy on the gas. Too many requests, try again in a minute.');
+  }
+
+  if (typeof rawBody !== 'object' || rawBody === null) return fail(400, 'bad_request', 'Expected a JSON body.');
+  const body = rawBody as Record<string, unknown>;
+  const { date, promptId, deviceId } = body;
+  const archive = body.archive === true;
+  if (!isDateString(date)) return fail(400, 'bad_request', 'Invalid date.');
+  if (typeof promptId !== 'string') return fail(400, 'bad_request', 'Invalid promptId.');
+  if (typeof deviceId !== 'string' || !DEVICE_ID.test(deviceId)) return fail(400, 'bad_request', 'Invalid deviceId.');
+  if (typeof body.answer !== 'string' || body.answer.length > MAX_ANSWER_LENGTH * 4) {
+    return fail(400, 'bad_request', 'Invalid answer.');
+  }
+  const answer = cleanAnswer(body.answer);
+  if (!answer) return fail(400, 'bad_request', 'Type an answer first.');
+
+  const today = torontoDate(now);
+  if (archive) {
+    if (dayIndex(date) < 0 || date >= today) return fail(400, 'not_today', 'That day is not in the archive.');
+  } else if (date !== today) {
+    return fail(409, 'not_today', 'A new day has started. Refresh for today’s prompts.');
+  }
+  if (date < LAUNCH_DATE) return fail(400, 'not_today', 'That day is before launch.');
+
+  const prompt = pickDaily(date, prompts).find((p) => p.id === promptId);
+  if (!prompt) return fail(400, 'bad_request', 'That prompt is not part of this day.');
+
+  // One counted answer per device per prompt per day: replays get the stored result back.
+  if (!archive) {
+    const previous = await store.getSubmission(date, promptId, deviceId);
+    if (previous) {
+      return {
+        status: 200,
+        body: {
+          valid: previous.valid,
+          canonicalAnswer: previous.canonicalAnswer,
+          popularity: previous.popularity,
+          popularityPct: popularityPercent(previous.popularity),
+          distanceKm: previous.distanceKm,
+          totalAnswers: 0,
+          run: await store.getRun(date, deviceId),
+        },
+      };
+    }
+  }
+
+  // Validity is cached per (prompt, normalized answer) so repeats skip the model call.
+  const key = answerKey(answer);
+  let verdict = key ? await store.getCachedVerdict(promptId, key) : null;
+  if (!verdict) {
+    verdict = await judge(prompt, answer);
+    verdict = {
+      valid: verdict.valid,
+      canonicalAnswer: cleanAnswer(verdict.canonicalAnswer) || answer,
+      baselineObviousness: Math.min(100, Math.max(0, Math.round(verdict.baselineObviousness))),
+    };
+    if (key) {
+      await store.cacheVerdict(promptId, key, verdict);
+      // Also cache under the canonical spelling so "Views" hits after "veiws" taught us the name.
+      const canonicalKey = answerKey(verdict.canonicalAnswer);
+      if (verdict.valid && canonicalKey && canonicalKey !== key) {
+        await store.cacheVerdict(promptId, canonicalKey, verdict);
+      }
+    }
+  }
+
+  if (archive) {
+    const counts = verdict.valid
+      ? await store.peekCounts(date, promptId, verdict.canonicalAnswer)
+      : { count: 0, total: 0 };
+    const popularity = verdict.valid
+      ? blendPopularity({ ...counts, baselineObviousness: verdict.baselineObviousness })
+      : 0;
+    return {
+      status: 200,
+      body: {
+        valid: verdict.valid,
+        canonicalAnswer: verdict.canonicalAnswer,
+        popularity,
+        popularityPct: verdict.valid ? popularityPercent(popularity) : 0,
+        distanceKm: verdict.valid ? distanceForPopularity(popularity) : 0,
+        totalAnswers: counts.total,
+        run: null,
+      },
+    };
+  }
+
+  const counts = await store.recordAnswer({
+    date,
+    promptId,
+    deviceId,
+    valid: verdict.valid,
+    canonicalAnswer: verdict.canonicalAnswer,
+  });
+  const popularity = verdict.valid
+    ? blendPopularity({ ...counts, baselineObviousness: verdict.baselineObviousness })
+    : 0;
+  const distanceKm = verdict.valid ? distanceForPopularity(popularity) : 0;
+  const run = await store.recordResult({ date, promptId, deviceId, popularity, distanceKm });
+
+  return {
+    status: 200,
+    body: {
+      valid: verdict.valid,
+      canonicalAnswer: verdict.canonicalAnswer,
+      popularity,
+      popularityPct: verdict.valid ? popularityPercent(popularity) : 0,
+      distanceKm,
+      totalAnswers: counts.total,
+      run,
+    },
+  };
+}
