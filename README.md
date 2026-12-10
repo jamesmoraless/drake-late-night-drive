@@ -184,6 +184,6 @@ From the CLI: `vercel` for a preview, `vercel --prod` for production.
 
 ## Prompts
 
-`data/prompts.json` holds 120 prompts with `id`, `category`, `prompt`, `validity_notes` and `example_valid_answers`. Prompts flagged `"needs_review": true` are left out of rotation. The daily five are seeded by the date in America/Toronto and no prompt repeats until the pool is used up. The browser bundle only contains each prompt's id, category and text. Example answers and judge notes stay on the server.
+`data/prompts.json` holds 120 prompts with `id`, `category`, `prompt`, `validity_notes` and `example_valid_answers`. Prompts flagged `"needs_review": true` are left out of rotation. The daily five are seeded by the date in America/Toronto. No prompt repeats until the pool is used up (22 days with the current 111 prompts), and a prompt never returns within 11 days when the pool reshuffles. The browser bundle only contains each prompt's id, category and text. Example answers and judge notes stay on the server.
 
 Design calls made along the way are logged in [DECISIONS.md](DECISIONS.md).

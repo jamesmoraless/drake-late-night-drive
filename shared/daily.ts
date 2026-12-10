@@ -92,12 +92,35 @@ function seededShuffle<T>(items: readonly T[], seed: number): T[] {
   return out;
 }
 
+const deckCache = new Map<string, string[]>();
+
+function deckForCycle(sorted: readonly string[], cycle: number, daysPerCycle: number): string[] {
+  const key = `${cycle}:${sorted.join(',')}`;
+  const cached = deckCache.get(key);
+  if (cached) return cached;
+  const shuffled = (c: number) => seededShuffle(sorted, hashString(`late-night-drive:${c}`));
+  // The first cycle (and anything before launch) is the plain shuffle.
+  let deck = shuffled(Math.min(cycle, 0));
+  for (let c = 1; c <= cycle; c++) {
+    const used = daysPerCycle * PROMPTS_PER_DAY;
+    // Prompts from the second half of the last cycle go to the second half of this one.
+    const recent = new Set(deck.slice(Math.ceil(daysPerCycle / 2) * PROMPTS_PER_DAY, used));
+    const next = shuffled(c);
+    deck = [...next.filter((id) => !recent.has(id)), ...next.filter((id) => recent.has(id))];
+  }
+  if (deckCache.size > 64) deckCache.clear();
+  deckCache.set(key, deck);
+  return deck;
+}
+
 /**
  * The 5 prompt ids for a Toronto date.
  *
  * The pool is shuffled once per cycle (seeded by the cycle number) and dealt
  * out 5 a day, so no prompt repeats until the pool is used up. Leftovers that
- * don't fill a whole day are skipped for that cycle.
+ * don't fill a whole day are skipped for that cycle. From the second cycle on,
+ * the prompts from the second half of the previous cycle are dealt in the
+ * second half again, so a prompt never comes straight back at a reshuffle.
  */
 export function pickDailyIds(date: string, poolIds: readonly string[]): string[] {
   const daysPerCycle = Math.floor(poolIds.length / PROMPTS_PER_DAY);
@@ -106,7 +129,7 @@ export function pickDailyIds(date: string, poolIds: readonly string[]): string[]
   const cycle = Math.floor(index / daysPerCycle);
   const dayInCycle = ((index % daysPerCycle) + daysPerCycle) % daysPerCycle;
   const sorted = poolIds.slice().sort();
-  const deck = seededShuffle(sorted, hashString(`late-night-drive:${cycle}`));
+  const deck = deckForCycle(sorted, cycle, daysPerCycle);
   const start = dayInCycle * PROMPTS_PER_DAY;
   return deck.slice(start, start + PROMPTS_PER_DAY);
 }

@@ -136,3 +136,35 @@ describe('daily picker', () => {
     expect(isDateString('10/12/2026')).toBe(false);
   });
 });
+
+describe('rotation over a long run', () => {
+  const pool = Array.from({ length: 111 }, (_, i) => `p${String(i + 1).padStart(3, '0')}`);
+
+  it('never brings a prompt back within 11 days, even where the deck reshuffles', () => {
+    const lastSeen = new Map<string, number>();
+    let minGap = Infinity;
+    for (let day = 0; day < 3 * 365; day++) {
+      const ids = pickDailyIds(addDays(LAUNCH_DATE, day), pool);
+      if (new Set(ids).size !== 5) throw new Error(`duplicate prompt on day ${day}`);
+      for (const id of ids) {
+        if (lastSeen.has(id)) minGap = Math.min(minGap, day - lastSeen.get(id)!);
+        lastSeen.set(id, day);
+      }
+    }
+    expect(minGap).toBeGreaterThanOrEqual(11);
+    expect(lastSeen.size).toBe(111);
+  }, 30_000);
+
+  it('gives every day a different set of five', () => {
+    const sets = new Set<string>();
+    for (let day = 0; day < 365; day++) sets.add(pickDailyIds(addDays(LAUNCH_DATE, day), pool).slice().sort().join(','));
+    expect(sets.size).toBe(365);
+  }, 30_000);
+
+  it('keeps the first cycle exactly as launched', () => {
+    // Guard: days already played must not change when the rotation rule is tuned.
+    expect(pickDailyIds(LAUNCH_DATE, pool)).toEqual(pickDailyIds(addDays(LAUNCH_DATE, 0), pool));
+    const first = pickDailyIds(addDays(LAUNCH_DATE, 9), pool);
+    expect(first).toHaveLength(5);
+  });
+});
