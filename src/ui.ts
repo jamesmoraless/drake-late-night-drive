@@ -302,7 +302,20 @@ export class UI {
       frame.src = SPOTIFY_EMBED;
       frame.title = 'Spotify player: This Is Drake';
       frame.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
+      // Minimising keeps the player in the page, so the music carries on.
+      const bar = el('div', 'bar');
+      const fold = el('button', 'fold', 'Hide player');
+      fold.type = 'button';
+      fold.setAttribute('aria-expanded', 'true');
+      fold.addEventListener('click', () => {
+        const folded = this.spotify.classList.toggle('folded');
+        fold.textContent = folded ? 'Show player' : 'Hide player';
+        fold.setAttribute('aria-expanded', String(!folded));
+      });
+      bar.append(el('span', '', 'Drake on Spotify'), fold);
+      this.spotify.classList.remove('folded');
       this.spotify.replaceChildren(
+        bar,
         frame,
         el('p', 'fineprint', 'Press play. Full songs if you are logged in to Spotify, 30 second previews if not.'),
       );

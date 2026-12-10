@@ -446,6 +446,8 @@ function boot(): void {
     const shame = over && !atTower && carKm < SHAME_KM && session.answers.length >= session.prompts.length;
     const ceremonyTime = !ending && !shame ? null : ceremonyStart === null ? Infinity : now - ceremonyStart;
     const driverLook = driver.update(now, ceremonyTime, car.group.position, shame ? 'shame' : 'tower');
+    // In the chair he is already on show: once the ending has him on his feet, the seat is empty.
+    if (car.rider) car.rider.visible = !driverLook;
     let chase = false;
     if (shame && driverLook) {
       // Stay low and close on him. In landscape he sits left of the results card.

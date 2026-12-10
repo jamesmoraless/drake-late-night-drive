@@ -235,6 +235,42 @@ input:focus-visible {
   pointer-events: auto;
 }
 
+.spotify .bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.spotify .fold {
+  padding: 4px 8px;
+  font: inherit;
+  color: var(--cream);
+  background: none;
+  border: 2px solid var(--dim);
+  cursor: pointer;
+}
+
+.spotify.folded .bar {
+  margin-bottom: 0;
+}
+
+/* Collapsed, not removed: the player keeps playing. */
+.spotify.folded iframe {
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.spotify.folded .fineprint {
+  display: none;
+}
+
 .spotify iframe {
   display: block;
   width: 100%;

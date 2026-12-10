@@ -4,6 +4,7 @@
  * dangling, a tiny figure against the sky. An original blocky figure in a red puffer jacket.
  */
 import * as THREE from 'three';
+import { buildFigure } from './figure';
 import { TOWER_POSITION } from './world';
 
 export type Ending = 'tower' | 'shame';
@@ -41,45 +42,16 @@ export function buildDriver(): Driver {
   group.visible = false;
   root.add(group);
   // Never fogged, like the tower, so he reads from the road.
-  const mat = (color: number, emissive = 0x000000) =>
-    new THREE.MeshLambertMaterial({ color, emissive, flatShading: true, fog: false });
-  const jacket = mat(0xc7281e, 0x3a0906);
-  const trousers = mat(0x1c1e26, 0x08090c);
-  const skin = mat(0x8a5a3c, 0x24160c);
-  const dark = mat(0x14110f, 0x050404);
-  const shoe = mat(0xf2efe6, 0x2a2926);
-
+  const { body, legL, legR, kneeL, kneeR, armL, armR, head } = buildFigure(false);
+  group.add(body);
   const part = (parent: THREE.Object3D, w: number, h: number, d: number, material: THREE.Material, x: number, y: number, z: number) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z);
     parent.add(mesh);
     return mesh;
   };
-  /** A limb that swings from its top end. */
-  const limb = (x: number, y: number, w: number, length: number, material: THREE.Material, tip: THREE.Material) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, y, 0);
-    part(pivot, w, length, w + 0.02, material, 0, -length / 2, 0);
-    part(pivot, w + 0.02, 0.12, w + 0.12, tip, 0, -length - 0.02, 0.05);
-    body.add(pivot);
-    return pivot;
-  };
-
-  // The figure faces +Z and stands on y = 0.
-  const body = new THREE.Group();
-  group.add(body);
-  const legL = limb(-0.17, 0.9, 0.24, 0.8, trousers, shoe);
-  const legR = limb(0.17, 0.9, 0.24, 0.8, trousers, shoe);
-  part(body, 0.7, 0.72, 0.44, jacket, 0, 1.24, 0); // puffer jacket
-  for (const y of [1.06, 1.26, 1.46]) part(body, 0.72, 0.03, 0.46, dark, 0, y, 0); // quilting
-  const armL = limb(-0.46, 1.54, 0.2, 0.62, jacket, skin);
-  const armR = limb(0.46, 1.54, 0.2, 0.62, jacket, skin);
-  const head = new THREE.Group();
-  head.position.set(0, 1.62, 0);
-  part(head, 0.34, 0.36, 0.34, skin, 0, 0.2, 0);
-  part(head, 0.36, 0.1, 0.36, dark, 0, 0.4, 0); // hair
-  part(head, 0.36, 0.14, 0.2, dark, 0, 0.08, 0.1); // beard
-  body.add(head);
+  const mat = (color: number, emissive = 0x000000) =>
+    new THREE.MeshLambertMaterial({ color, emissive, flatShading: true, fog: false });
 
   // Somewhere to sit and think about it.
   const curb = part(root, 2.6, 0.3, 0.6, mat(0x6d7078, 0x101114), 0, 0.15, 0);
@@ -96,6 +68,8 @@ export function buildDriver(): Driver {
   const pose = (legA: number, legB: number, armA: number, armB: number, armSpread: number) => {
     legL.rotation.x = legA;
     legR.rotation.x = legB;
+    kneeL.rotation.x = 0;
+    kneeR.rotation.x = 0;
     armL.rotation.x = armA;
     armR.rotation.x = armB;
     armL.rotation.z = -armSpread;
@@ -160,7 +134,9 @@ export function buildDriver(): Driver {
           group.position.copy(curbSpot);
           group.position.y += -0.56 * settle + sigh * 0.03;
           group.rotation.set(0.22 * settle, 0, 0);
-          pose(-1.22 * settle, -1.22 * settle, -2.05 * settle, -2.05 * settle, -0.28 * settle);
+          pose(-1.45 * settle, -1.45 * settle, -2.05 * settle, -2.05 * settle, -0.28 * settle);
+          kneeL.rotation.x = 1.25 * settle;
+          kneeR.rotation.x = 1.25 * settle;
           head.rotation.x = 0.62 * settle;
           head.rotation.y = Math.sin(time * 1.3) * 0.12 * settle; // slow shake of the head
         }
@@ -216,6 +192,8 @@ export function buildDriver(): Driver {
         body.rotation.x = -e * Math.PI * 4;
         body.position.y = 0;
         pose(-1.3, -1.3, -2.6, -2.6, 0.5); // arms up, knees tucked
+        kneeL.rotation.x = 1.6;
+        kneeR.rotation.x = 1.6;
       } else {
         // Seated on the edge, legs swinging, taking in the view.
         const settle = Number.isFinite(t) ? smooth((t - CEREMONY.land) / 0.5) : 1;
@@ -224,7 +202,9 @@ export function buildDriver(): Driver {
         group.position.y -= 0.9 * SEATED_SCALE - (1 - settle) * 3;
         group.rotation.set(0, Math.atan2(towardCar.x, towardCar.z), 0);
         const swing = Math.sin(time * 2.2) * 0.22;
-        pose(-1.25 + swing, -1.25 - swing, -0.25, -0.25, 0.12);
+        pose(-1.5, -1.5, -0.25, -0.25, 0.12);
+        kneeL.rotation.x = 1.35 + swing;
+        kneeR.rotation.x = 1.35 - swing;
         head.rotation.y = Math.sin(time * 0.5) * 0.5;
         head.rotation.x = Math.sin(time * 0.33) * 0.1;
       }

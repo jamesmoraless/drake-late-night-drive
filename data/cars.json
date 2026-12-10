@@ -87,6 +87,6 @@
     "unlock_rule": { "type": "under_km", "km": 1, "label": "Finish a day with under 1 km" },
     "top_speed": 12,
     "handling_feel": "wobbly",
-    "description": "A joke unlock: an empty manual wheelchair with a blue seat and backrest, two big spoked push wheels, two small front casters and a single red reflector."
+    "description": "A joke unlock: a manual wheelchair with a blue seat and backrest, two big push wheels and two small front casters, with the driver sitting in it in his red puffer jacket, pushing the rims."
   }
 ]

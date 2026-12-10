@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { carById, type HandlingFeel } from '../../shared/garage';
+import { buildFigure } from './figure';
 import { flat, fogFade } from './materials';
 import { glowTexture, headlightTexture } from './textures';
 
@@ -12,6 +13,8 @@ export interface Car {
   group: THREE.Group;
   /** Width, height and length of the bodywork, without light effects. */
   size: THREE.Vector3;
+  /** A visible rider, if the model has one. */
+  rider?: THREE.Object3D;
   /** speed in world units/s; boost 0..1 for the rare-answer burst; stalled shows hazards and smoke. */
   update(time: number, dt: number, speed: number, boost: number, stalled: boolean): void;
 }
@@ -59,6 +62,10 @@ interface Layout {
   exhaust: { x: number; y: number; z: number };
   /** Where stall smoke rises from. */
   smoke: { y: number; z: number };
+  /** Someone riding in the open: hidden while the ending plays him getting out. */
+  rider?: THREE.Object3D;
+  /** Extra per-frame movement for this model. `travel` is distance covered in world units. */
+  animate?(time: number, speed: number, travel: number): void;
 }
 
 interface Kit {
@@ -340,10 +347,21 @@ const MODELS: Record<string, (kit: Kit) => Layout> = {
     };
   },
 
-  'degrassi-chair'({ box }) {
+  'degrassi-chair'({ body, box }) {
     const frame = flat(0x8d929c, { emissive: 0x101114 });
     const cloth = flat(0x2553a8, { emissive: 0x060c1c });
     box(0.86, 0.07, 0.8, cloth, 0, 0.95, 0); // seat
+    // The driver, seated: thighs forward along the seat, shins down to the footplates.
+    const rider = buildFigure(true);
+    const riderMount = new THREE.Group();
+    riderMount.rotation.y = Math.PI; // the figure faces +Z, the chair drives toward -Z
+    riderMount.position.set(0, 0.09, 0.14);
+    riderMount.add(rider.body);
+    body.add(riderMount);
+    rider.legL.rotation.x = rider.legR.rotation.x = -Math.PI / 2;
+    rider.kneeL.rotation.x = rider.kneeR.rotation.x = Math.PI / 2;
+    rider.armL.rotation.z = -0.3;
+    rider.armR.rotation.z = 0.3;
     box(0.86, 0.72, 0.07, cloth, 0, 1.45, 0.42); // backrest
     for (const x of [-0.46, 0.46]) {
       box(0.05, 1.0, 0.05, frame, x, 1.35, 0.44); // back posts and push handles
@@ -366,6 +384,15 @@ const MODELS: Record<string, (kit: Kit) => Layout> = {
       head: null,
       exhaust: { x: 0.3, y: 0.4, z: 0.6 },
       smoke: { y: 1.0, z: 0 },
+      rider: rider.body,
+      animate(time, speed, travel) {
+        // Hands on the push rims: a stroke for every bit of ground covered, a fidget when parked.
+        const stroke = speed > 0.5 ? Math.sin(travel * 1.6) : Math.sin(time * 1.4) * 0.15;
+        rider.armL.rotation.x = 0.35 + stroke * 0.55;
+        rider.armR.rotation.x = 0.35 + stroke * 0.55;
+        rider.body.rotation.x = speed > 0.5 ? 0.1 + stroke * 0.06 : 0;
+        rider.head.rotation.y = speed > 0.5 ? 0 : Math.sin(time * 0.6) * 0.4;
+      },
     };
   },
 };
@@ -563,9 +590,11 @@ export function buildCar(carId: string, options: CarOptions = {}): Car {
     id: record.id,
     group,
     size,
+    rider: layout.rider,
     update(time, dt, speed, boost, stalled) {
       travel += speed * dt;
       for (const wheel of wheels) wheel.mesh.rotation.x = -travel / wheel.radius;
+      layout.animate?.(time, speed, travel);
 
       // Body language: idle shake, squat under acceleration, a lurch when it stalls.
       const moving = Math.min(1, speed / 20);

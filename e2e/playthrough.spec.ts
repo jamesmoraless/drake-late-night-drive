@@ -214,6 +214,11 @@ test('plays a full day from Humber Bay to the CN Tower', async ({ page, context 
   await expect(page.locator('.spotify iframe')).toHaveAttribute('src', /^https:\/\/open\.spotify\.com\/embed\/playlist\//);
   await expect(page.locator('.radio .station')).toHaveText('SPOTIFY');
   await page.screenshot({ path: `${SHOTS}/13-drake-station-spotify.png` });
+  // Minimise keeps the player in the page (so it keeps playing) but folds it away.
+  await page.getByRole('button', { name: 'Hide player' }).click();
+  await expect(page.locator('.spotify iframe')).toHaveCSS('height', '0px');
+  await page.getByRole('button', { name: 'Show player' }).click();
+  await expect(page.locator('.spotify iframe')).toHaveCSS('height', '152px');
   await page.getByRole('button', { name: 'Back to the lo-fi station' }).click();
   await expect(page.locator('.spotify iframe')).toHaveCount(0);
 

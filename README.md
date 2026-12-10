@@ -104,7 +104,7 @@ Ten original low-poly cars with invented names and no badges, defined in `data/c
 
 ### Radio and settings
 
-The radio plays an original lo-fi loop. The Drake button in the radio panel opens Spotify's official "This Is Drake" player instead: full songs for listeners logged in to Spotify, 30 second previews otherwise. Settings (the gear in the radio panel, or the title screen) has music and effects volume, mute, scanlines, and speed lines and camera shake. They are saved in the browser.
+The radio plays an original lo-fi loop. The Drake button in the radio panel opens Spotify's official "This Is Drake" player instead: full songs for listeners logged in to Spotify, 30 second previews otherwise. "Hide player" folds it down to a thin bar while the music keeps playing. Settings (the gear in the radio panel, or the title screen) has music and effects volume, mute, scanlines, and speed lines and camera shake. They are saved in the browser.
 
 ## Stack
 

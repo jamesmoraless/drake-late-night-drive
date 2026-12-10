@@ -97,8 +97,9 @@ export class Radio {
     crackleFilter.type = 'highpass';
     crackleFilter.frequency.value = 1400;
     const crackleGain = ctx.createGain();
-    crackleGain.gain.value = 0.5;
-    crackleSource.connect(crackleFilter).connect(crackleGain).connect(this.master);
+    // Part of the radio: it follows the music volume and the music toggle.
+    crackleGain.gain.value = 0.22;
+    crackleSource.connect(crackleFilter).connect(crackleGain).connect(this.music);
     crackleSource.start();
 
     // Engine: a filtered saw that follows the car's speed.
