@@ -1,0 +1,255 @@
+/**
+ * Plays a full day end to end in a headless browser against a mocked
+ * /api/submit that returns a mix of obvious, rare and invalid answers, and
+ * saves screenshots of the start, the drive and the CN Tower finish.
+ */
+import { expect, test, type Page, type Route } from '@playwright/test';
+import promptData from '../data/prompts.json' with { type: 'json' };
+import { dayNumber, pickDaily, torontoDate } from '../shared/daily';
+import { distanceForPopularity, popularityPercent } from '../shared/rarity';
+import type { PromptRecord, SubmitRequest, SubmitResponse } from '../shared/types';
+
+const prompts = promptData as PromptRecord[];
+const SHOTS = 'screenshots';
+
+interface Scripted {
+  kind: 'obvious' | 'rare' | 'invalid';
+  popularity: number;
+}
+
+/** Obvious, rare, invalid, rare, rare: enough to reach the tower with one stall on the way. */
+const SCRIPT: Scripted[] = [
+  { kind: 'obvious', popularity: 0.62 },
+  { kind: 'rare', popularity: 0.005 },
+  { kind: 'invalid', popularity: 0 },
+  { kind: 'rare', popularity: 0.004 },
+  { kind: 'rare', popularity: 0 },
+];
+
+declare global {
+  interface Window {
+    __lnd: { phase: string; km: number; routeKm: number };
+  }
+}
+
+const phase = (page: Page) => page.evaluate(() => window.__lnd.phase);
+const km = (page: Page) => page.evaluate(() => window.__lnd.km);
+const waitForPhase = (page: Page, name: string) =>
+  page.waitForFunction((n) => window.__lnd.phase === n, name, { timeout: 60_000 });
+
+async function mockSubmit(page: Page, requests: SubmitRequest[]) {
+  let totalKm = 0;
+  await page.route('**/api/submit', async (route: Route) => {
+    const body = route.request().postDataJSON() as SubmitRequest;
+    const step = SCRIPT[requests.length % SCRIPT.length]!;
+    requests.push(body);
+    const valid = step.kind !== 'invalid';
+    const distanceKm = valid ? distanceForPopularity(step.popularity) : 0;
+    totalKm += distanceKm;
+    const answered = requests.length;
+    const response: SubmitResponse = {
+      valid,
+      canonicalAnswer: body.answer,
+      popularity: step.popularity,
+      popularityPct: valid ? popularityPercent(step.popularity) : 0,
+      distanceKm,
+      totalAnswers: 1284,
+      run: body.archive
+        ? null
+        : { totalKm, answered, percentile: answered >= 5 ? 97 : null, finishedPlayers: answered >= 5 ? 1284 : 1283 },
+    };
+    await new Promise((r) => setTimeout(r, 350));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(response) });
+  });
+}
+
+async function answer(page: Page, text: string) {
+  await waitForPhase(page, 'prompt');
+  await page.getByLabel('Your answer').fill(text);
+  await page.getByRole('button', { name: 'Send it' }).click();
+}
+
+test('plays a full day from Humber Bay to the CN Tower', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const requests: SubmitRequest[] = [];
+  await mockSubmit(page, requests);
+
+  const date = torontoDate();
+  const today = pickDaily(date, prompts);
+  // Real answers for today's prompts: the most obvious example, a deep cut, and a wrong one.
+  const typed = today.map((p, i) =>
+    SCRIPT[i]!.kind === 'obvious'
+      ? p.example_valid_answers[0]!
+      : SCRIPT[i]!.kind === 'invalid'
+        ? 'idk, the 6ix?'
+        : p.example_valid_answers.at(-1)!,
+  );
+  const distances = SCRIPT.map((s) => (s.kind === 'invalid' ? 0 : distanceForPopularity(s.popularity)));
+  const expectedTotal = distances.reduce((a, b) => a + b, 0);
+
+  // --- Start: idling at Humber Bay --------------------------------------
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Late Night Drive' })).toBeVisible();
+  await expect(page.getByText(`Day #${dayNumber(date)}`)).toBeVisible();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${SHOTS}/01-start-title.png` });
+
+  await page.getByRole('button', { name: 'Start the drive' }).click();
+  await waitForPhase(page, 'prompt');
+  await expect(page.getByText(today[0]!.prompt)).toBeVisible();
+  await expect(page.getByText('Prompt 1/5')).toBeVisible();
+  await page.waitForTimeout(1200);
+  expect(await km(page)).toBe(0);
+  await page.screenshot({ path: `${SHOTS}/02-start-humber-bay.png` });
+
+  // --- Prompt 1: obvious answer barely moves the car ---------------------
+  await answer(page, typed[0]!);
+  await expect(page.getByText('Valid', { exact: true })).toBeVisible();
+  await expect(page.getByText('of drivers said this')).toBeVisible();
+  await expect(page.getByText(`+${distances[0]!.toFixed(2)} km`)).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/03-rarity-reveal-obvious.png` });
+  await waitForPhase(page, 'prompt');
+  const afterObvious = await km(page);
+  expect(afterObvious).toBeCloseTo(distances[0]!, 2);
+  expect(afterObvious).toBeLessThan(0.3);
+
+  // --- Prompt 2: rare answer, speed burst --------------------------------
+  await answer(page, typed[1]!);
+  await waitForPhase(page, 'driving');
+  await page.waitForFunction((from) => window.__lnd.km > from + 1.1, afterObvious, { timeout: 60_000 });
+  await page.screenshot({ path: `${SHOTS}/04-mid-drive-speed-burst.png` });
+  await waitForPhase(page, 'prompt');
+  const afterRare = await km(page);
+  expect(afterRare).toBeCloseTo(afterObvious + distances[1]!, 2);
+  expect(afterRare - afterObvious).toBeGreaterThan(2);
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${SHOTS}/05-mid-route-after-rare-answer.png` });
+
+  // --- Prompt 3: invalid answer stalls the car ---------------------------
+  await answer(page, typed[2]!);
+  await expect(page.getByText('Not valid', { exact: true })).toBeVisible();
+  await expect(page.getByText('Engine stalled')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/06-invalid-answer-stall.png` });
+  await waitForPhase(page, 'prompt');
+  expect(await km(page)).toBeCloseTo(afterRare, 5);
+
+  // --- Prompt 4: another rare one ----------------------------------------
+  await answer(page, typed[3]!);
+  await waitForPhase(page, 'driving');
+  await waitForPhase(page, 'prompt');
+  const afterFour = await km(page);
+  expect(afterFour).toBeCloseTo(afterRare + distances[3]!, 2);
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${SHOTS}/07-fort-york-after-prompt-4.png` });
+
+  // --- Prompt 5: the run to the tower ------------------------------------
+  await answer(page, typed[4]!);
+  await waitForPhase(page, 'finish');
+  const finalKm = await km(page);
+  expect(finalKm).toBeCloseTo(expectedTotal, 2);
+  expect(finalKm).toBeGreaterThan(7.4);
+  await page.waitForTimeout(3300);
+  await page.screenshot({ path: `${SHOTS}/08-cn-tower-finish.png` });
+
+  // --- Results ------------------------------------------------------------
+  await waitForPhase(page, 'results');
+  await expect(page.getByTestId('final-distance')).toContainText(expectedTotal.toFixed(2));
+  await expect(page.getByText('CN Tower. You made it.')).toBeVisible();
+  await expect(page.getByTestId('percentile')).toContainText('further than 97% of today’s 1,284 drivers');
+  const share = await page.getByTestId('share-text').innerText();
+  expect(share).toContain(`Drake: Late Night Drive #${dayNumber(date)}`);
+  expect(share).toContain(`${expectedTotal.toFixed(2)} km → CN Tower`);
+  expect(share).toContain('⬜🟪🟥🟪🟪');
+  await expect(page.getByTestId('countdown')).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
+  await page.getByRole('button', { name: 'Copy result' }).click();
+  await expect(page.getByText('Copied. Go flex.')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(share);
+  await page.waitForTimeout(2800);
+  await page.screenshot({ path: `${SHOTS}/09-results-share-countdown.png` });
+
+  // The mocked API saw one request per prompt, with the right shape, and no key material.
+  expect(requests).toHaveLength(5);
+  requests.forEach((request, i) => {
+    expect(request.date).toBe(date);
+    expect(request.promptId).toBe(today[i]!.id);
+    expect(request.answer).toBe(typed[i]);
+    expect(request.deviceId).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    expect(Object.keys(request).sort()).toEqual(['answer', 'date', 'deviceId', 'promptId']);
+  });
+  expect(new Set(requests.map((r) => r.deviceId)).size).toBe(1);
+
+  // --- One play per day: a reload goes straight back to the result -------
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'See your drive' })).toBeVisible();
+  await page.getByRole('button', { name: 'See your drive' }).click();
+  await waitForPhase(page, 'results');
+  await expect(page.getByTestId('final-distance')).toContainText(expectedTotal.toFixed(2));
+  expect(requests).toHaveLength(5);
+  expect(await phase(page)).toBe('results');
+  expect(errors).toEqual([]);
+});
+
+test('archive mode replays a past day without scoring', async ({ page }) => {
+  const requests: SubmitRequest[] = [];
+  await mockSubmit(page, requests);
+  const date = torontoDate();
+  test.skip(dayNumber(date) < 2, 'no past days yet');
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Archive' }).click();
+  await expect(page.getByRole('heading', { name: 'Archive' })).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${SHOTS}/10-archive.png` });
+  const firstDay = page.locator('.archive .days button').last();
+  const archiveDate = (await firstDay.getAttribute('data-date'))!;
+  await firstDay.click();
+  await waitForPhase(page, 'prompt');
+  const past = pickDaily(archiveDate, prompts);
+  await expect(page.getByText(past[0]!.prompt)).toBeVisible();
+  await expect(page.getByText(/archive/i).first()).toBeVisible();
+  for (const prompt of past) await answer(page, prompt.example_valid_answers[0]!);
+  await waitForPhase(page, 'results');
+  await expect(page.getByRole('heading', { name: /not scored/ })).toBeVisible();
+  await expect(page.getByTestId('share-text')).toHaveCount(0);
+  expect(requests).toHaveLength(5);
+  for (const request of requests) {
+    expect(request.archive).toBe(true);
+    expect(request.date).toBe(archiveDate);
+  }
+  // Nothing was saved for today: the daily run is still available.
+  await page.getByRole('button', { name: 'Back to today' }).click();
+  await waitForPhase(page, 'prompt');
+  await expect(page.getByText('Prompt 1/5')).toBeVisible();
+});
+
+test.describe('mobile portrait', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('is playable in portrait', async ({ page }) => {
+    const requests: SubmitRequest[] = [];
+    await mockSubmit(page, requests);
+    const today = pickDaily(torontoDate(), prompts);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Start the drive' }).tap();
+    await waitForPhase(page, 'prompt');
+    const input = page.getByLabel('Your answer');
+    const send = page.getByRole('button', { name: 'Send it' });
+    // The whole prompt panel sits inside the viewport.
+    for (const locator of [input, send]) {
+      const box = (await locator.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      expect(box.y + box.height).toBeLessThanOrEqual(844);
+    }
+    await answer(page, today[0]!.example_valid_answers[0]!);
+    await answer(page, today[1]!.example_valid_answers.at(-1)!);
+    await waitForPhase(page, 'driving');
+    await page.waitForFunction(() => window.__lnd.km > 1.4, undefined, { timeout: 60_000 });
+    await page.screenshot({ path: `${SHOTS}/11-mobile-portrait-mid-drive.png` });
+    await waitForPhase(page, 'prompt');
+    await page.waitForTimeout(600);
+    await page.screenshot({ path: `${SHOTS}/12-mobile-portrait-prompt.png` });
+  });
+});
