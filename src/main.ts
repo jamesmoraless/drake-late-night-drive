@@ -1,0 +1,384 @@
+import * as THREE from 'three';
+import publicPrompts from 'virtual:prompts';
+import { msUntilNextToronto, pickDaily, torontoDate } from '../shared/daily';
+import { tierFor, type Tier } from '../shared/rarity';
+import { ROUTE_KM, clampToRoute, landmarkAt } from '../shared/route';
+import type { PublicPrompt } from '../shared/types';
+import { SubmitFailure, submitAnswer } from './api';
+import { Radio } from './audio';
+import { shareText } from './share';
+import { deviceId, loadDay, loadMuted, saveDay, saveMuted, type AnswerRecord, type DayState } from './storage';
+import './style.css';
+import { UI } from './ui';
+import { buildCar } from './world/car';
+import { PLAYER_LANE_X, UNITS_PER_KM, zOfKm } from './world/materials';
+import { buildTraffic } from './world/traffic';
+import { TOWER_POSITION, buildWorld } from './world/world';
+
+type Phase = 'title' | 'prompt' | 'checking' | 'reveal' | 'driving' | 'finish' | 'results';
+
+interface Session {
+  archive: boolean;
+  date: string;
+  prompts: PublicPrompt[];
+  answers: AnswerRecord[];
+  percentile: number | null;
+  finishedPlayers: number;
+}
+
+interface Drive {
+  from: number;
+  to: number;
+  start: number;
+  duration: number;
+  boost: boolean;
+  resolve: () => void;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const sumKm = (answers: AnswerRecord[]) =>
+  Math.round(clampToRoute(answers.reduce((total, a) => total + a.distanceKm, 0)) * 100) / 100;
+
+function boot(): void {
+  const canvas = document.getElementById('scene') as HTMLCanvasElement;
+  const fx = document.getElementById('fx')!;
+  const ui = new UI(document.getElementById('app')!);
+
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  } catch {
+    ui.toast('This game needs WebGL, which this browser has turned off.');
+    return;
+  }
+  renderer.setPixelRatio(1);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(62, 1, 0.5, 9000);
+  const world = buildWorld(scene);
+  const car = buildCar();
+  car.group.position.set(PLAYER_LANE_X, 0, 0);
+  scene.add(car.group);
+  const traffic = buildTraffic(scene);
+  const radio = new Radio();
+
+  // --- State ---------------------------------------------------------------
+  const today = torontoDate();
+  let phase: Phase = 'title';
+  let session: Session = {
+    archive: false,
+    date: today,
+    prompts: pickDaily(today, publicPrompts),
+    answers: [],
+    percentile: null,
+    finishedPlayers: 0,
+  };
+  let carKm = 0;
+  let speed = 0; // world units per second
+  let drive: Drive | null = null;
+  let stalledUntil = 0;
+  let boost = 0;
+  let muted = loadMuted();
+  ui.setMuted(muted);
+
+  const tiers = (): Tier[] => session.answers.map((a) => a.tier);
+
+  const persist = (done: boolean) => {
+    if (session.archive) return;
+    const state: DayState = {
+      date: session.date,
+      answers: session.answers,
+      done,
+      percentile: session.percentile,
+      finishedPlayers: session.finishedPlayers,
+    };
+    saveDay(state);
+  };
+
+  // --- Flow ----------------------------------------------------------------
+  const showResults = () => {
+    phase = 'results';
+    const total = sumKm(session.answers);
+    ui.showResults(
+      {
+        date: session.date,
+        archive: session.archive,
+        answers: session.answers,
+        prompts: session.prompts,
+        totalKm: total,
+        percentile: session.percentile,
+        finishedPlayers: session.finishedPlayers,
+        shareText: shareText(session.date, tiers(), total, `${location.origin}${location.pathname}`),
+        msUntilNext: () => msUntilNextToronto(),
+      },
+      { onArchive: openArchive, onToday: () => startDaily() },
+    );
+  };
+
+  const nextPrompt = () => {
+    phase = 'prompt';
+    ui.showPrompt(session.answers.length, session.prompts, tiers(), session.archive);
+  };
+
+  const finish = async () => {
+    phase = 'finish';
+    ui.hidePrompt(tiers(), session.prompts.length);
+    persist(true);
+    radio.finish();
+    await sleep(4200);
+    showResults();
+  };
+
+  const startDaily = () => {
+    radio.start(muted);
+    const saved = loadDay(today);
+    session = {
+      archive: false,
+      date: today,
+      prompts: pickDaily(today, publicPrompts),
+      answers: saved?.answers ?? [],
+      percentile: saved?.percentile ?? null,
+      finishedPlayers: saved?.finishedPlayers ?? 0,
+    };
+    carKm = sumKm(session.answers);
+    drive = null;
+    if (saved?.done || session.answers.length >= session.prompts.length) showResults();
+    else nextPrompt();
+  };
+
+  const startArchive = (date: string) => {
+    radio.start(muted);
+    session = { archive: true, date, prompts: pickDaily(date, publicPrompts), answers: [], percentile: null, finishedPlayers: 0 };
+    carKm = 0;
+    drive = null;
+    nextPrompt();
+  };
+
+  const showTitle = () => {
+    phase = 'title';
+    const saved = loadDay(today);
+    carKm = saved ? sumKm(saved.answers) : 0;
+    ui.showTitle({
+      date: today,
+      played: Boolean(saved?.done),
+      inProgress: Boolean(saved && saved.answers.length > 0 && !saved.done),
+      onStart: startDaily,
+      onArchive: openArchive,
+    });
+  };
+
+  function openArchive(): void {
+    ui.showArchive(today, startArchive, () => {
+      if (phase === 'results') showResults();
+      else showTitle();
+    });
+  }
+
+  const driveTo = (distanceKm: number, burst: boolean) =>
+    new Promise<void>((resolve) => {
+      const to = clampToRoute(carKm + distanceKm);
+      if (to - carKm < 0.005) {
+        resolve();
+        return;
+      }
+      phase = 'driving';
+      drive = { from: carKm, to, start: performance.now() / 1000, duration: 2.4 + (to - carKm) * 1.7, boost: burst, resolve };
+    });
+
+  ui.onSubmit = async (answer) => {
+    if (phase !== 'prompt') return;
+    phase = 'checking';
+    ui.setBusy(true);
+    ui.setError('');
+    ui.showChecking();
+    const prompt = session.prompts[session.answers.length]!;
+    let result;
+    try {
+      result = await submitAnswer({
+        date: session.date,
+        promptId: prompt.id,
+        answer,
+        deviceId: deviceId(),
+        archive: session.archive || undefined,
+      });
+    } catch (error) {
+      ui.hideReveal();
+      ui.setBusy(false);
+      phase = 'prompt';
+      const failure = error instanceof SubmitFailure ? error : null;
+      ui.setError(failure?.message ?? 'Something went wrong. Try again.');
+      if (failure?.code === 'not_today' && !session.archive) window.setTimeout(() => location.reload(), 2500);
+      return;
+    }
+
+    const tier = tierFor(result.valid, result.popularity);
+    const record: AnswerRecord = {
+      promptId: prompt.id,
+      answer,
+      canonical: result.canonicalAnswer || answer,
+      valid: result.valid,
+      popularityPct: result.popularityPct,
+      distanceKm: result.valid ? result.distanceKm : 0,
+      tier,
+    };
+    session.answers.push(record);
+    if (result.run) {
+      session.percentile = result.run.percentile;
+      session.finishedPlayers = result.run.finishedPlayers;
+    }
+    persist(false);
+
+    phase = 'reveal';
+    ui.hidePrompt(tiers(), session.prompts.length);
+    const burst = tier === 'rare' || tier === 'legendary';
+    if (!result.valid) {
+      radio.stall();
+      stalledUntil = performance.now() / 1000 + 2.4;
+    } else if (burst) radio.rare();
+    else radio.valid();
+    await ui.showVerdict(record);
+    window.setTimeout(() => ui.hideReveal(), 900);
+    if (record.valid) await driveTo(record.distanceKm, burst);
+    ui.hideReveal();
+
+    if (session.answers.length >= session.prompts.length) void finish();
+    else nextPrompt();
+  };
+
+  ui.onMute = () => {
+    muted = !muted;
+    saveMuted(muted);
+    radio.setMuted(muted);
+    ui.setMuted(muted);
+  };
+
+  // --- Rendering -----------------------------------------------------------
+  let portrait = false;
+  const resize = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    // Render at roughly 480 lines on the short side and let CSS scale it up, pixelated.
+    const scale = Math.min(1, 480 / Math.min(w, h));
+    renderer.setSize(Math.max(2, Math.round(w * scale)), Math.max(2, Math.round(h * scale)), false);
+    portrait = h > w;
+    camera.aspect = w / h;
+    // Shift the optical centre up so the car is not hidden behind the HUD.
+    const stretch = portrait ? 1.32 : 1.24;
+    const bw = renderer.domElement.width;
+    const bh = renderer.domElement.height;
+    camera.setViewOffset(bw, bh * stretch, 0, bh * (stretch - 1), bw, bh);
+    camera.updateProjectionMatrix();
+  };
+  window.addEventListener('resize', resize);
+  resize();
+
+  const cameraPosition = new THREE.Vector3(PLAYER_LANE_X, 4, 12);
+  const cameraTarget = new THREE.Vector3(PLAYER_LANE_X, 1.5, -20);
+  const wantPosition = new THREE.Vector3();
+  const wantTarget = new THREE.Vector3();
+  let first = true;
+  let last = performance.now() / 1000;
+  let fov = 62;
+
+  const frame = () => {
+    const now = performance.now() / 1000;
+    const dt = Math.min(0.05, now - last);
+    last = now;
+
+    // Advance the drive.
+    const previousKm = carKm;
+    if (drive) {
+      const t = Math.min(1, (now - drive.start) / drive.duration);
+      carKm = drive.from + (drive.to - drive.from) * easeInOut(t);
+      if (t >= 1) {
+        const done = drive;
+        drive = null;
+        done.resolve();
+      }
+    }
+    const rawSpeed = dt > 0 ? ((carKm - previousKm) * UNITS_PER_KM) / dt : 0;
+    speed += (rawSpeed - speed) * Math.min(1, dt * 10);
+    const boosting = Boolean(drive?.boost) && speed > 45;
+    boost += ((boosting ? 1 : 0) - boost) * Math.min(1, dt * 5);
+    fx.classList.toggle('boost', boost > 0.5);
+    const stalled = now < stalledUntil;
+
+    const carZ = zOfKm(carKm);
+    car.group.position.set(PLAYER_LANE_X + (stalled ? Math.sin(now * 40) * 0.03 : 0), 0, carZ);
+    car.update(now, dt, speed, boost, stalled);
+    traffic.update(dt, carZ);
+    world.update(now, dt, carZ, camera);
+    radio.setEngine(Math.min(1, speed / 150));
+
+    // Camera.
+    const shake = boost * 0.07;
+    const atTower = landmarkAt(carKm).key === 'cn-tower';
+    if ((phase === 'finish' || phase === 'results') && atTower) {
+      // Low and close, looking up: the tower fills the frame.
+      wantPosition.set(PLAYER_LANE_X + 5.2, 1.5, carZ + 8.5);
+      const reach = Math.hypot(TOWER_POSITION.x - wantPosition.x, TOWER_POSITION.z - wantPosition.z);
+      const lift = Math.min(portrait ? 120 : 96, Math.max(52, reach * 0.5));
+      wantTarget.set(TOWER_POSITION.x + (portrait ? 0 : reach * 0.18), lift, TOWER_POSITION.z);
+      fov += ((portrait ? 86 : 74) - fov) * Math.min(1, dt * 1.5);
+    } else if (phase === 'finish' || phase === 'results') {
+      const a = now * 0.12;
+      wantPosition.set(PLAYER_LANE_X - 4 + Math.sin(a) * 1.5, 2.6, carZ + 9.5);
+      wantTarget.set(PLAYER_LANE_X - 6, 6, carZ - 40);
+      fov += ((portrait ? 78 : 64) - fov) * Math.min(1, dt * 1.5);
+    } else if (phase === 'title') {
+      wantPosition.set(PLAYER_LANE_X - 3.2 + Math.sin(now * 0.3) * 0.5, 2.4, carZ + 8.4);
+      wantTarget.set(PLAYER_LANE_X - 2.4, 1.6, carZ - 30);
+      fov += ((portrait ? 76 : 60) - fov) * Math.min(1, dt * 2);
+    } else {
+      const pull = Math.min(1, speed / 140);
+      wantPosition.set(
+        PLAYER_LANE_X - (portrait ? 0.2 : 1.1) + (Math.random() - 0.5) * shake,
+        (portrait ? 4.2 : 3.7) + (Math.random() - 0.5) * shake - pull * 0.5,
+        carZ + (portrait ? 10.5 : 9) + pull * 1.6,
+      );
+      wantTarget.set(PLAYER_LANE_X - (portrait ? 0.6 : 1.8), 1.5, carZ - 18);
+      fov += ((portrait ? 74 : 62) + pull * 16 - fov) * Math.min(1, dt * 4);
+    }
+    const follow = first ? 1 : Math.min(1, dt * (phase === 'driving' ? 9 : 2.2));
+    cameraPosition.lerp(wantPosition, follow);
+    cameraTarget.lerp(wantTarget, first ? 1 : Math.min(1, dt * 2.2));
+    // Along the road the camera is locked to the car: at burst speed a lagging
+    // camera or look-target would end up behind it and face the wrong way.
+    if (phase !== 'finish' && phase !== 'results') {
+      cameraPosition.z = wantPosition.z;
+      cameraTarget.z = wantTarget.z;
+    }
+    first = false;
+    camera.position.copy(cameraPosition);
+    camera.lookAt(cameraTarget);
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+
+    ui.setTelemetry(carKm, Math.min(260, speed * 1.5), now);
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+  };
+
+  // Read-only hook for the Playwright run.
+  Object.defineProperty(window, '__lnd', {
+    value: {
+      get phase() {
+        return phase;
+      },
+      get km() {
+        return carKm;
+      },
+      get routeKm() {
+        return ROUTE_KM;
+      },
+    },
+  });
+
+  showTitle();
+  requestAnimationFrame(frame);
+}
+
+boot();

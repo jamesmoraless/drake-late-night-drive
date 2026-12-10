@@ -1,0 +1,466 @@
+/** DOM overlay: title screen, HUD, answer reveal, results and archive. No user text is ever set as HTML. */
+import { addDays, dayIndex, dayNumber } from '../shared/daily';
+import type { Tier } from '../shared/rarity';
+import { LANDMARKS, ROUTE_KM, landmarkAt } from '../shared/route';
+import type { PublicPrompt } from '../shared/types';
+import { createMinimap } from './minimap';
+import { TIER_LABEL } from './share';
+import type { AnswerRecord } from './storage';
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className = '',
+  text = '',
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function formatDate(date: string): string {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString('en-CA', {
+    timeZone: 'UTC',
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+export interface ResultsView {
+  date: string;
+  archive: boolean;
+  answers: AnswerRecord[];
+  prompts: PublicPrompt[];
+  totalKm: number;
+  percentile: number | null;
+  finishedPlayers: number;
+  shareText: string;
+  msUntilNext: () => number;
+}
+
+export class UI {
+  private root: HTMLElement;
+  private hud = el('div', 'hud');
+  private radio = el('div', 'radio panel');
+  private muteButton = el('button', 'btn small ghost mute', '\u266a');
+  private zone = el('div', 'zone');
+  private km = el('span');
+  private speed = el('div', 'speed');
+  private barFill = el('i');
+  private promptForm = el('form', 'prompt panel');
+  private promptMeta = el('span');
+  private pips = el('div', 'pips');
+  private promptText = el('p', 'text');
+  private input = el('input');
+  private error = el('p', 'error');
+  private reveal = el('div', 'reveal');
+  private titleScreen = el('div', 'screen title-screen');
+  private resultsScreen = el('div', 'screen results-screen');
+  private archiveScreen = el('div', 'screen archive-screen');
+  private toastNode = el('div', 'toast');
+  private drawMinimap: (km: number, time: number) => void;
+  private countdownTimer: number | null = null;
+  private toastTimer: number | null = null;
+  private lastZone = '';
+
+  onSubmit: (answer: string) => void = () => {};
+  onMute: () => void = () => {};
+
+  constructor(root: HTMLElement) {
+    this.root = root;
+
+    // --- HUD top: radio + minimap
+    const top = el('div', 'hud-top');
+    const eq = el('div', 'eq');
+    eq.append(el('i'), el('i'), el('i'));
+    const labels = el('div');
+    labels.append(el('div', 'station', 'LAKESHORE 104.6'), el('div', 'track', 'Humber Haze · lo-fi after dark'));
+    this.muteButton.type = 'button';
+    this.muteButton.addEventListener('click', () => this.onMute());
+    this.radio.append(eq, labels, this.muteButton);
+    const map = el('div', 'minimap panel');
+    const mapCanvas = el('canvas');
+    mapCanvas.setAttribute('aria-hidden', 'true');
+    this.drawMinimap = createMinimap(mapCanvas);
+    map.append(mapCanvas, this.zone);
+    top.append(this.radio, map);
+
+    // --- HUD bottom: distance meter + prompt
+    const bottom = el('div', 'hud-bottom');
+    const meter = el('div', 'meter panel');
+    const kmWrap = el('div', 'km');
+    kmWrap.append(this.km, el('small', '', 'KM'));
+    const bar = el('div', 'bar');
+    bar.append(this.barFill);
+    for (const landmark of LANDMARKS.slice(1)) {
+      const tick = el('b');
+      tick.style.left = `${(landmark.km / ROUTE_KM) * 100}%`;
+      tick.title = landmark.name;
+      bar.append(tick);
+    }
+    meter.append(el('div', 'label', 'Distance'), kmWrap, this.speed, bar);
+
+    const meta = el('div', 'meta');
+    meta.append(this.promptMeta, this.pips);
+    const row = el('div', 'row');
+    this.input.type = 'text';
+    this.input.maxLength = 80;
+    this.input.autocomplete = 'off';
+    this.input.autocapitalize = 'off';
+    this.input.spellcheck = false;
+    this.input.enterKeyHint = 'send';
+    this.input.placeholder = 'Type one answer';
+    this.input.setAttribute('aria-label', 'Your answer');
+    const send = el('button', 'btn', 'Send it');
+    send.type = 'submit';
+    row.append(this.input, send);
+    this.error.setAttribute('role', 'alert');
+    this.promptForm.append(meta, this.promptText, row, this.error);
+    this.promptForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const answer = this.input.value.trim();
+      if (!answer) {
+        this.setError('Type an answer first.');
+        return;
+      }
+      this.onSubmit(answer);
+    });
+    bottom.append(meter, this.promptForm);
+
+    this.hud.append(top, bottom);
+    this.reveal.setAttribute('aria-live', 'polite');
+    this.toastNode.setAttribute('role', 'status');
+    for (const node of [this.hud, this.reveal, this.titleScreen, this.resultsScreen, this.archiveScreen, this.toastNode]) {
+      node.hidden = true;
+      root.append(node);
+    }
+
+    // Keep the prompt above the on-screen keyboard on browsers that overlay it.
+    const viewport = window.visualViewport;
+    if (viewport) {
+      const sync = () => {
+        const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+        document.documentElement.style.setProperty('--kb', `${covered}px`);
+      };
+      viewport.addEventListener('resize', sync);
+      viewport.addEventListener('scroll', sync);
+    }
+  }
+
+  setMuted(muted: boolean): void {
+    this.muteButton.classList.toggle('off', muted);
+    this.muteButton.setAttribute('aria-pressed', String(muted));
+    this.muteButton.setAttribute('aria-label', muted ? 'Unmute radio' : 'Mute radio');
+    this.radio.classList.toggle('muted', muted);
+  }
+
+  /** Called every frame. */
+  setTelemetry(km: number, kmh: number, time: number): void {
+    this.km.textContent = km.toFixed(2);
+    this.speed.textContent = `${Math.round(kmh)} km/h`;
+    this.barFill.style.width = `${Math.min(100, (km / ROUTE_KM) * 100)}%`;
+    const zone = landmarkAt(km).name;
+    if (zone !== this.lastZone) {
+      this.lastZone = zone;
+      this.zone.textContent = zone;
+    }
+    this.drawMinimap(km, time);
+  }
+
+  // --- Title ---------------------------------------------------------------
+
+  showTitle(options: { date: string; played: boolean; inProgress: boolean; onStart: () => void; onArchive: () => void }): void {
+    this.hideScreens();
+    this.hud.hidden = true;
+    const screen = this.titleScreen;
+    screen.replaceChildren();
+    const logo = el('div', 'logo');
+    logo.append(
+      el('div', 'pre', 'DRAKE'),
+      el('h1', '', 'Late Night Drive'),
+      el('div', 'day', `Day #${dayNumber(options.date)} · ${formatDate(options.date)}`),
+    );
+    const card = el('div', 'title-bottom panel');
+    card.append(
+      el(
+        'p',
+        '',
+        'Five prompts. One answer each. The answers everybody gives barely move the car. The ones almost nobody thinks of send you flying east down the Gardiner. Wrong answers stall the engine.',
+      ),
+    );
+    const actions = el('div', 'actions');
+    const start = el('button', 'btn', options.played ? 'See your drive' : options.inProgress ? 'Keep driving' : 'Start the drive');
+    start.type = 'button';
+    start.dataset.action = 'start';
+    start.addEventListener('click', options.onStart);
+    const archive = el('button', 'btn ghost', 'Archive');
+    archive.type = 'button';
+    archive.dataset.action = 'archive';
+    archive.addEventListener('click', options.onArchive);
+    if (dayIndex(options.date) < 1) archive.disabled = true;
+    actions.append(start, archive);
+    card.append(
+      actions,
+      el('p', 'fineprint', 'An unofficial fan-made trivia game. Not affiliated with or endorsed by Drake or OVO. Original art and music.'),
+    );
+    screen.append(logo, card);
+    screen.hidden = false;
+    start.focus({ preventScroll: true });
+  }
+
+  // --- Prompt --------------------------------------------------------------
+
+  showPrompt(index: number, prompts: PublicPrompt[], tiers: Tier[], archive: boolean): void {
+    this.hideScreens();
+    this.hud.hidden = false;
+    this.promptForm.hidden = false;
+    const prompt = prompts[index]!;
+    this.promptMeta.textContent = `Prompt ${index + 1}/${prompts.length} · ${prompt.category}${archive ? ' · archive' : ''}`;
+    this.promptMeta.classList.toggle('unscored', archive);
+    this.setPips(tiers, index, prompts.length);
+    this.promptText.textContent = prompt.prompt;
+    this.input.value = '';
+    this.setError('');
+    this.setBusy(false);
+    // Don't pop the keyboard open on touch devices; do focus on desktop.
+    if (window.matchMedia('(pointer: fine)').matches) this.input.focus({ preventScroll: true });
+  }
+
+  private setPips(tiers: Tier[], current: number, total: number): void {
+    this.pips.replaceChildren();
+    for (let i = 0; i < total; i++) {
+      const pip = el('i', tiers[i] ?? (i === current ? 'now' : ''));
+      this.pips.append(pip);
+    }
+  }
+
+  hidePrompt(tiers: Tier[], total: number): void {
+    this.setPips(tiers, -1, total);
+    this.promptForm.hidden = true;
+  }
+
+  setBusy(busy: boolean): void {
+    this.promptForm.classList.toggle('busy', busy);
+    this.input.readOnly = busy;
+    if (busy) this.input.blur();
+  }
+
+  setError(message: string): void {
+    this.error.textContent = message;
+  }
+
+  // --- Reveal --------------------------------------------------------------
+
+  showChecking(): void {
+    this.reveal.className = 'reveal checking';
+    this.reveal.replaceChildren(el('div', 'stamp', 'Checking…'));
+    this.reveal.hidden = false;
+  }
+
+  hideReveal(): void {
+    this.reveal.hidden = true;
+  }
+
+  /** Validity stamp, then the rarity count-up, then the distance. Resolves when the car should start moving. */
+  async showVerdict(record: AnswerRecord): Promise<void> {
+    this.reveal.className = `reveal ${record.valid ? 'valid' : 'invalid'}`;
+    const stamp = el('div', 'stamp', record.valid ? 'Valid' : 'Not valid');
+    const canon = el('div', 'canon', record.canonical);
+    this.reveal.replaceChildren(stamp, canon);
+    this.reveal.hidden = false;
+    await sleep(750);
+
+    if (!record.valid) {
+      this.reveal.append(el('div', 'gain tier-stall', 'Engine stalled · +0.00 km'));
+      await sleep(1500);
+      return;
+    }
+
+    const rarity = el('div', 'rarity');
+    const pct = el('b', '', '0%');
+    rarity.append(pct, document.createTextNode(' of drivers said this'));
+    this.reveal.append(rarity);
+    const steps = 14;
+    for (let i = 1; i <= steps; i++) {
+      // Spin through numbers before landing on the real one.
+      pct.textContent = `${i === steps ? record.popularityPct : Math.max(1, Math.round(Math.random() * 99))}%`;
+      await sleep(45 + i * 5);
+    }
+    await sleep(350);
+    this.reveal.append(
+      el('div', `gain tier-${record.tier}`, `${TIER_LABEL[record.tier]} · +${record.distanceKm.toFixed(2)} km`),
+    );
+    await sleep(900);
+  }
+
+  // --- Results -------------------------------------------------------------
+
+  showResults(view: ResultsView, actions: { onArchive: () => void; onToday: () => void }): void {
+    this.hideScreens();
+    this.hud.hidden = false;
+    this.hud.classList.add('results-open');
+    this.promptForm.hidden = true;
+    this.reveal.hidden = true;
+    const screen = this.resultsScreen;
+    screen.replaceChildren();
+    const card = el('div', 'results panel');
+    const landmark = landmarkAt(view.totalKm);
+    card.append(
+      el('h2', '', view.archive ? `Archive · Day #${dayNumber(view.date)} · not scored` : `Day #${dayNumber(view.date)} · final distance`),
+    );
+    const total = el('div', 'total', view.totalKm.toFixed(2));
+    total.append(el('small', '', 'KM'));
+    total.dataset.testid = 'final-distance';
+    card.append(total, el('div', 'place', `${landmark.name}. ${landmark.blurb}`));
+
+    if (!view.archive) {
+      const rank =
+        view.percentile === null
+          ? 'You’re one of the first drivers to finish today. Check back later for your rank.'
+          : `You drove further than ${view.percentile}% of today’s ${view.finishedPlayers.toLocaleString()} drivers.`;
+      const rankNode = el('div', 'rank', rank);
+      rankNode.dataset.testid = 'percentile';
+      card.append(rankNode);
+    }
+
+    const list = el('ol');
+    view.answers.forEach((answer, i) => {
+      const item = el('li');
+      const chip = el('i');
+      chip.className = '';
+      chip.style.background =
+        { stall: '#ff2a1e', obvious: '#f2e9d0', solid: '#ffd24a', rare: '#5fe08a', legendary: '#b98cff' }[answer.tier];
+      const body = el('span', 'a', answer.canonical);
+      const detail = answer.valid
+        ? `${TIER_LABEL[answer.tier]} · ${answer.popularityPct}% said this`
+        : 'Not valid · engine stalled';
+      body.append(el('span', 'd', `${view.prompts[i]?.prompt ?? ''} — ${detail}`));
+      item.append(chip, body, el('span', 'k', `+${answer.distanceKm.toFixed(2)}`));
+      list.append(item);
+    });
+    card.append(list);
+
+    const buttons = el('div', 'actions');
+    if (!view.archive) {
+      const share = el('pre', '', view.shareText);
+      share.dataset.testid = 'share-text';
+      card.append(share);
+      const copy = el('button', 'btn', 'Copy result');
+      copy.type = 'button';
+      copy.dataset.action = 'copy';
+      copy.addEventListener('click', () => {
+        void this.copy(view.shareText).then((ok) => this.toast(ok ? 'Copied. Go flex.' : 'Select the text above to copy it.'));
+      });
+      buttons.append(copy);
+    } else {
+      const today = el('button', 'btn', 'Back to today');
+      today.type = 'button';
+      today.addEventListener('click', actions.onToday);
+      buttons.append(today);
+    }
+    const archive = el('button', 'btn ghost', 'Archive');
+    archive.type = 'button';
+    archive.dataset.action = 'archive';
+    archive.addEventListener('click', actions.onArchive);
+    if (dayIndex(view.date) < 1 && !view.archive) archive.disabled = true;
+    buttons.append(archive);
+    card.append(buttons);
+
+    const next = el('div', 'next', 'Next prompts in');
+    const clock = el('b', '', '--:--:--');
+    clock.dataset.testid = 'countdown';
+    next.append(clock);
+    card.append(next);
+    const tick = () => {
+      const ms = view.msUntilNext();
+      if (ms <= 0) {
+        clock.textContent = 'New prompts are up';
+        return;
+      }
+      const s = Math.floor(ms / 1000);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      clock.textContent = `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+    };
+    tick();
+    this.countdownTimer = window.setInterval(tick, 1000);
+
+    screen.append(card);
+    screen.hidden = false;
+  }
+
+  private async copy(text: string): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      try {
+        const area = el('textarea');
+        area.value = text;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.append(area);
+        area.select();
+        const ok = document.execCommand('copy');
+        area.remove();
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  // --- Archive -------------------------------------------------------------
+
+  showArchive(today: string, onPick: (date: string) => void, onClose: () => void): void {
+    this.hideScreens();
+    const screen = this.archiveScreen;
+    screen.replaceChildren();
+    const card = el('div', 'archive panel');
+    card.append(
+      el('h2', '', 'Archive'),
+      el('p', '', 'Replay any past day for fun. Archive runs are not scored and never count toward rarity.'),
+    );
+    const days = el('div', 'days');
+    for (let i = dayIndex(today) - 1; i >= 0; i--) {
+      const date = addDays(today, -(dayIndex(today) - i));
+      const button = el('button', '', `Day #${i + 1}`);
+      button.type = 'button';
+      button.dataset.date = date;
+      button.append(el('small', '', formatDate(date)));
+      button.addEventListener('click', () => onPick(date));
+      days.append(button);
+    }
+    if (!days.childElementCount) card.append(el('p', '', 'No past days yet. Come back tomorrow.'));
+    const close = el('button', 'btn ghost', 'Back');
+    close.type = 'button';
+    close.addEventListener('click', onClose);
+    card.append(days, close);
+    screen.append(card);
+    screen.hidden = false;
+  }
+
+  toast(message: string): void {
+    this.toastNode.textContent = message;
+    this.toastNode.hidden = false;
+    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => (this.toastNode.hidden = true), 2600);
+  }
+
+  private hideScreens(): void {
+    if (this.countdownTimer !== null) {
+      window.clearInterval(this.countdownTimer);
+      this.countdownTimer = null;
+    }
+    this.hud.classList.remove('results-open');
+    this.titleScreen.hidden = true;
+    this.resultsScreen.hidden = true;
+    this.archiveScreen.hidden = true;
+  }
+
+  get rootElement(): HTMLElement {
+    return this.root;
+  }
+}
