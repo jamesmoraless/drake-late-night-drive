@@ -4,7 +4,7 @@ A daily Drake answer game. Everyone gets the same five open-ended prompts each d
 
 An unofficial fan-made trivia game. Not affiliated with or endorsed by Drake, OVO or Spotify. The art and the lo-fi radio loop are original and generated in code. The optional Drake station is the official Spotify embed.
 
-![The CN Tower finish](screenshots/08-cn-tower-finish.png)
+![The CN Tower finish: the driver seated on the tower, beside the results card with daily stats](screenshots/09-results-share-countdown.png)
 
 ## Screenshots
 
@@ -16,9 +16,9 @@ An unofficial fan-made trivia game. Not affiliated with or endorsed by Drake, OV
 | --- | --- |
 | ![Rarity reveal](screenshots/03-rarity-reveal-obvious.png) | ![Speed burst](screenshots/04-mid-drive-speed-burst.png) |
 
-| A wrong answer stalls the engine | Results, share string and countdown |
+| A wrong answer stalls the engine | Seated on the tower |
 | --- | --- |
-| ![Stall](screenshots/06-invalid-answer-stall.png) | ![Results](screenshots/09-results-share-countdown.png) |
+| ![Stall](screenshots/06-invalid-answer-stall.png) | ![Tower finish](screenshots/08-cn-tower-finish.png) |
 
 | Garage | Locked cars are silhouettes |
 | --- | --- |
@@ -50,7 +50,7 @@ Every screenshot is saved by the Playwright run (`npm run e2e`).
 
 1. The car idles at Humber Bay. A prompt appears with a text box. You give one answer.
 2. The answer is checked for validity, then the rarity is revealed ("12% of drivers said this"), then the car drives a distance based on that rarity. Rare answers get a speed burst.
-3. After prompt 5 you see your final distance, where you ended up on the route, your rank and percentile against today's drivers, today's average and best, a chart of where everyone finished with a bell curve and your position on it, a copyable share string and a countdown to tomorrow's prompts.
+3. After prompt 5 you see your final distance, where you ended up on the route, how you did against today's drivers (see Daily stats), a copyable share string and a countdown to tomorrow's prompts.
 4. One play per day, tracked with localStorage and an anonymous device id. Archive mode replays past days without scoring.
 
 ### Rarity tiers
@@ -65,7 +65,25 @@ The tier ladder is shown on the title screen and after every answer.
 | Obvious | 30% or more | 0.21 to 0.58 km |
 | Stalled | Not valid | 0 km |
 
-The CN Tower is at 7.4 km. Three rare answers and two solid ones get there. Make it and the driver gets out, does a two-step, leaps to the top of the tower with the camera following, and takes a seat on the edge of the pod. Finish a day under 1 km and you get the walk of shame instead: he kicks the tyre, hops about holding his foot, and sits on the curb with his head in his hands. The road runs on to 8 km.
+The CN Tower is at 7.4 km. Three rare answers and two solid ones get there. The road runs on to 8 km.
+
+### Endings
+
+- **CN Tower (7.4 km or more).** The driver gets out, does a two-step beside the car, then leaps to the top of the tower. The camera flies up with him and pulls back to a wide shot of the pod with a small figure sitting on its edge.
+- **Walk of shame (under 1 km).** He gets out, kicks the rear tyre twice, hops about holding his foot, trudges to a curb and sits with his head in his hands.
+- **Anything in between.** The camera drifts over the car where it stopped.
+
+The driver is an original blocky figure in a red puffer jacket. Reopening a finished day shows him where he ended up.
+
+### Daily stats
+
+There is no named leaderboard: players are anonymous. Instead the results card compares you with everyone who finished that day:
+
+- Your rank ("#38 of 1,284") and the share of drivers you beat.
+- Today's average distance, today's best, and how many drivers reached the tower.
+- A chart of where the finished drivers ended up, in half-kilometre steps from 0 to 8 km, with a bell curve drawn from the day's average and standard deviation and a marker for your drive ("2.0 standard deviations above today's average").
+
+The bars are real counts. The bell curve is a summary laid over them and only appears once five drivers have finished. The stats are a snapshot from the moment you finish.
 
 ### Garage
 
@@ -107,9 +125,9 @@ shared/garage.ts         Cars and their unlock rules
 data/prompts.json        120 prompts
 data/cars.json           The ten garage cars
 src/                     The game: world, cars, garage, traffic, HUD, audio, settings, storage
-supabase/migrations/     Schema, RLS and RPC functions
+supabase/migrations/     Schema, RLS and RPC functions (two files, applied in order)
 tests/                   Unit tests (Vitest)
-e2e/                     Full playthrough in a headless browser (Playwright)
+e2e/                     Browser tests in headless Chromium (Playwright)
 screenshots/             Saved by the Playwright run
 ```
 
@@ -138,8 +156,8 @@ vercel dev
 | --- | --- |
 | `npm run dev` | Vite dev server with the mock API |
 | `npm run build` | Typecheck (`tsc --noEmit`) and build the static site into `dist/` |
-| `npm test` | Unit tests: daily picker, rarity blend, distance curve, submit handler, share string, garage unlock rules |
-| `npm run e2e` | Builds, then plays a full day, the archive, mobile portrait, the garage and settings in headless Chromium with a mocked `/api/submit`, and saves screenshots to `screenshots/`. Run `npx playwright install chromium` once first. |
+| `npm test` | Unit tests: daily picker and rotation, rarity blend, distance curve, submit handler and daily stats, judge requests, share string, garage unlock rules |
+| `npm run e2e` | Builds, then plays a full day to the tower ending, the archive, mobile portrait, the garage, settings and the walk of shame in headless Chromium with a mocked `/api/submit`, and saves screenshots to `screenshots/`. Run `npx playwright install chromium` once first. |
 
 ## Environment variables
 
@@ -155,7 +173,7 @@ Set these in `.env.local` for `vercel dev` and in the Vercel project settings fo
 ## Supabase setup
 
 1. Create a Supabase project.
-2. Apply the migrations in `supabase/migrations/`, in filename order. The second one (`..._daily_stats.sql`) adds the daily stats function; without it the game works but shows no stats. Either paste it into the SQL editor, or with the Supabase CLI:
+2. Apply both migrations in `supabase/migrations/`, in filename order: `20261210000000_late_night_drive.sql` (tables, RLS and scoring functions), then `20261211000000_daily_stats.sql` (the read-only daily stats function). Without the second one the game works but shows no stats. Either paste each file into the SQL editor, or with the Supabase CLI:
 
    ```bash
    supabase link --project-ref <your-project-ref>
@@ -180,6 +198,7 @@ From the CLI: `vercel` for a preview, `vercel --prod` for production.
 - **Counting.** Each valid answer increments `answer_counts(date, prompt_id, canonical_answer, count)`. Every answer, valid or not, increments the prompt's daily total. One counted answer per device per prompt per day.
 - **Rarity.** Popularity is a blend of the real share among the other drivers and the model's baseline. The real share's weight is `min(1, others / 30)`, so real counts take over completely once 30 other drivers have answered.
 - **Distance.** `km = 0.2 + 2.3 * e^(-6 * popularity)`, capped at 2.5 km per prompt. About 0.26 km at 60% popularity, 1.32 km at 12%, 2.24 km at 2%. The route is 8 km and the CN Tower is at 7.4 km. The tier table is under How it plays.
+- **Daily stats.** When a device's fifth answer is scored, the function also returns that day's field from `player_runs`: finished count, rank, average, standard deviation, best, tower count and a 16-bucket histogram. Distances are capped at 8 km. If the stats query fails the answer is still returned, without stats.
 - **Rate limit.** 30 requests per minute per IP, stored as a salted hash.
 
 ## Prompts
