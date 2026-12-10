@@ -1,0 +1,33 @@
+{
+  "name": "drake-late-night-drive",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "A daily Drake answer game. Rare answers drive you further down the Gardiner toward the CN Tower.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.19.0",
+    "@supabase/supabase-js": "^2.120.0",
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "@vercel/node": "^39.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

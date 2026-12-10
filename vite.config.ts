@@ -1,0 +1,95 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import type { IncomingMessage } from 'node:http';
+import type { Plugin } from 'vite';
+import { defineConfig } from 'vitest/config';
+import { handleSubmit } from './server/handler.ts';
+import { createExampleJudge, createMemoryStore } from './server/memoryStore.ts';
+import type { PromptRecord, PublicPrompt } from './shared/types.ts';
+
+const promptsFile = fileURLToPath(new URL('./data/prompts.json', import.meta.url));
+
+function loadPrompts(): PromptRecord[] {
+  return JSON.parse(readFileSync(promptsFile, 'utf8')) as PromptRecord[];
+}
+
+/**
+ * `virtual:prompts` is the browser's view of data/prompts.json: only id,
+ * category and prompt text, and only prompts in rotation. Example answers and
+ * judge notes never reach the client bundle.
+ */
+function publicPrompts(): Plugin {
+  const id = 'virtual:prompts';
+  const resolved = '\0' + id;
+  return {
+    name: 'late-night-drive:public-prompts',
+    resolveId(source) {
+      return source === id ? resolved : null;
+    },
+    load(loadId) {
+      if (loadId !== resolved) return null;
+      this.addWatchFile(promptsFile);
+      const prompts: PublicPrompt[] = loadPrompts()
+        .filter((p) => !p.needs_review)
+        .map(({ id: promptId, category, prompt }) => ({ id: promptId, category, prompt }));
+      return `export default ${JSON.stringify(prompts)};`;
+    },
+  };
+}
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (chunk: Buffer) => (data += chunk.toString()));
+    req.on('end', () => resolve(data));
+    req.on('error', reject);
+  });
+}
+
+/**
+ * Local stand-in for api/submit.ts so `npm run dev` is playable with no keys.
+ * It runs the real handler against an in-memory store and judges answers by
+ * matching the prompt's example answers. Use `vercel dev` for the real thing.
+ */
+function devApi(): Plugin {
+  const store = createMemoryStore({ rateLimit: 10_000 });
+  const judge = createExampleJudge();
+  return {
+    name: 'late-night-drive:dev-api',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/api/submit', (req, res) => {
+        void (async () => {
+          res.setHeader('Content-Type', 'application/json');
+          if (req.method !== 'POST') {
+            res.statusCode = 405;
+            res.end(JSON.stringify({ code: 'method', error: 'Use POST.' }));
+            return;
+          }
+          let body: unknown = null;
+          try {
+            body = JSON.parse(await readBody(req));
+          } catch {
+            body = null;
+          }
+          await new Promise((r) => setTimeout(r, 450)); // feel like a real round trip
+          const result = await handleSubmit(body, 'dev', { prompts: loadPrompts(), store, judge });
+          res.statusCode = result.status;
+          res.end(JSON.stringify(result.body));
+        })();
+      });
+    },
+  };
+}
+
+export default defineConfig({
+  plugins: [publicPrompts(), devApi()],
+  build: {
+    target: 'es2022',
+    chunkSizeWarningLimit: 900,
+  },
+  test: {
+    include: ['tests/**/*.test.ts'],
+    environment: 'node',
+  },
+});
