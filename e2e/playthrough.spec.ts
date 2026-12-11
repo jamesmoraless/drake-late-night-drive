@@ -398,6 +398,12 @@ test('garage shows locked silhouettes and lets you pick an unlocked car', async 
   await page.getByRole('button', { name: 'Garage' }).click();
   await waitForPhase(page, 'garage');
   await expect(page.locator('.garage-head .count')).toHaveText('1 of 10 unlocked');
+  // The selector strip shows all ten cars, side by side, none overlapping.
+  const squares = page.locator('.garage .strip .dot');
+  await expect(squares).toHaveCount(10);
+  const xs = await squares.evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().x));
+  xs.slice(1).forEach((x, i) => expect(x - xs[i]!).toBeGreaterThan(18));
+  await expect(page.locator('.garage .position')).toHaveText('Car 1 of 10 · 1 unlocked');
   await expect(page.locator('.garage h3')).toHaveText('Bottom Sedan');
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${SHOTS}/14-garage-starter-car.png` });

@@ -1192,16 +1192,17 @@ input:focus-visible {
   align-items: center;
 }
 
-.garage .dot {
+.garage .strip {
   display: block;
-  flex: 0 0 14px;
-  box-sizing: border-box;
-  width: 14px;
-  height: 14px;
-  margin: 0 3px;
-  border: 2px solid var(--cream);
-  border-radius: 0;
-  background: var(--cream);
+  flex: 0 0 auto;
+  max-width: none;
+  overflow: visible;
+}
+
+.garage .strip .dot {
+  fill: var(--cream);
+  stroke: var(--cream);
+  stroke-width: 2;
   cursor: pointer;
 }
 
@@ -1213,18 +1214,20 @@ input:focus-visible {
   color: var(--dim);
 }
 
-.garage .dot.shut {
-  background: transparent;
-  border-color: var(--dim);
+.garage .strip .dot.shut {
+  fill: transparent;
+  stroke: var(--dim);
 }
 
-.garage .dot.mine {
-  background: var(--green);
-  border-color: var(--green);
+.garage .strip .dot.mine {
+  fill: var(--green);
+  stroke: var(--green);
 }
 
-.garage .dot.on {
-  box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--sodium);
+.garage .strip .ring {
+  fill: none;
+  stroke: var(--sodium);
+  stroke-width: 2;
 }
 
 .garage .actions {

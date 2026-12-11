@@ -777,15 +777,23 @@ export class UI {
       lock.hidden = unlocked;
       choose.disabled = !unlocked || car.id === selectedId;
       choose.textContent = !unlocked ? 'Locked' : car.id === selectedId ? 'Your car' : 'Drive this one';
-      position.textContent = `Car ${index + 1} of ${cars.length}`;
-      dots.replaceChildren();
+      // One SVG with fixed coordinates: page layout (or a browser extension restyling
+      // small elements) can't squash or stack the squares the way separate elements could.
+      const STEP = 22;
+      const SIZE = 14;
+      const strip = svg('svg', { viewBox: `0 0 ${cars.length * STEP} 26`, width: cars.length * STEP, height: 26, class: 'strip' });
       cars.forEach((other, i) => {
-        // Plain squares, not buttons: browsers restyle tiny empty buttons unpredictably.
-        const dot = el('i', `dot${i === index ? ' on' : ''}${isUnlocked(other.unlock_rule, stats) ? '' : ' shut'}${other.id === selectedId ? ' mine' : ''}`);
-        dot.title = other.name;
-        dot.addEventListener('click', () => go(i));
-        dots.append(dot);
+        const open = isUnlocked(other.unlock_rule, stats);
+        const x = i * STEP + (STEP - SIZE) / 2;
+        if (i === index) strip.append(svg('rect', { x: x - 4, y: 2, width: SIZE + 8, height: SIZE + 8, class: 'ring' }));
+        const square = svg('rect', { x: x + 1, y: 7, width: SIZE - 2, height: SIZE - 2, class: `dot${open ? '' : ' shut'}${other.id === selectedId ? ' mine' : ''}` });
+        square.append(svg('title', {}, `${other.name}${open ? '' : ' (locked)'}`));
+        square.addEventListener('click', () => go(i));
+        strip.append(square);
       });
+      dots.replaceChildren(strip);
+      const openCount = cars.filter((other) => isUnlocked(other.unlock_rule, stats)).length;
+      position.textContent = `Car ${index + 1} of ${cars.length} \u00b7 ${openCount} unlocked`;
       options.onView(car.id);
     };
     const go = (to: number) => {
