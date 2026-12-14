@@ -1074,8 +1074,10 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
   box(0.6, 0.24, 0.5, mat(0xff3d7f, 0x6a1030), 0, 0.05, -1.5, float);
   const guest = new THREE.Group();
   const skin = mat(0xd9a57e, 0x3a2414);
-  box(0.4, 0.2, 0.6, mat(0xf2e9d0, 0x34322c), 0, 0.26, 0.1, guest);
-  box(0.4, 0.2, 0.3, mat(0x1e3a8a, 0x08102a), 0, 0.26, -0.35, guest);
+  const bikini = mat(0xffd21e, 0x6a5206);
+  box(0.4, 0.2, 0.6, skin, 0, 0.26, 0.1, guest);
+  box(0.42, 0.22, 0.18, bikini, 0, 0.26, 0.22, guest);
+  box(0.42, 0.22, 0.2, bikini, 0, 0.26, -0.4, guest);
   for (const x of [-0.11, 0.11]) box(0.15, 0.15, 0.8, skin, x, 0.24, -0.9, guest);
   for (const x of [-0.3, 0.3]) box(0.13, 0.13, 0.55, skin, x, 0.24, 0.15, guest);
   box(0.26, 0.26, 0.26, skin, 0, 0.3, 0.56, guest);
