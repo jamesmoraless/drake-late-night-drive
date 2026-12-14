@@ -77,8 +77,8 @@ export interface HandlerResult {
   body: SubmitResponse | SubmitError;
 }
 
-/** Bump to ignore every verdict cached by an older judge. v2: unsure answers are checked with web search. */
-export const VERDICT_CACHE_VERSION = 'v2';
+/** Bump to ignore every verdict cached by an older judge. v2: unsure answers are checked with web search. v3: easier-going judge. */
+export const VERDICT_CACHE_VERSION = 'v3';
 
 /** Adds the day's stats to a finished run. Stats are a nice-to-have: any failure just leaves them out. */
 async function withStats<T extends RunSummary | null>(store: Store, date: string, deviceId: string, run: T): Promise<T> {
