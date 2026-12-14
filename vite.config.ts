@@ -102,11 +102,36 @@ function siteUrl(): Plugin {
   };
 }
 
+/** Locally, /drizzy-crib (no trailing slash) should open the walkaround, as it does on Vercel. */
+function cribRoute(): Plugin {
+  const redirect = (req: IncomingMessage, res: { statusCode: number; setHeader(name: string, value: string): void; end(): void }, next: () => void) => {
+    if (req.url === '/drizzy-crib' || req.url?.startsWith('/drizzy-crib?')) {
+      res.statusCode = 302;
+      res.setHeader('Location', req.url.replace('/drizzy-crib', '/drizzy-crib/'));
+      res.end();
+      return;
+    }
+    next();
+  };
+  return {
+    name: 'late-night-drive:crib-route',
+    configureServer: (server) => void server.middlewares.use(redirect),
+    configurePreviewServer: (server) => void server.middlewares.use(redirect),
+  };
+}
+
 export default defineConfig({
-  plugins: [publicPrompts(), devApi(), siteUrl()],
+  plugins: [publicPrompts(), devApi(), siteUrl(), cribRoute()],
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      // Two pages: the game, and the walkaround easter egg at /drizzy-crib.
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        crib: fileURLToPath(new URL('./drizzy-crib/index.html', import.meta.url)),
+      },
+    },
   },
   test: {
     include: ['tests/**/*.test.ts'],

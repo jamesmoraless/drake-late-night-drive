@@ -171,6 +171,10 @@ vercel dev
 | `npm test` | Unit tests: daily picker and rotation, rarity blend, distance curve, submit handler and daily stats, judge requests, share string, garage unlock rules |
 | `npm run e2e` | Builds, then plays a full day to the tower ending, the archive, mobile portrait, the garage, settings and the walk of shame in headless Chromium with a mocked `/api/submit`, and saves screenshots to `screenshots/`. Run `npx playwright install chromium` once first. |
 
+## The secret level
+
+Add `/drizzy-crib` to the URL to walk around a low-poly impression of the house: no score, no timer. Open the doors, the fridge, the watch drawer and the garage, try on the hat, miss some shots on the court, find the vault. Each room has its own song through the official Spotify player (off until you press "House music"). It is a parody set built from published photos and videos, not a floor plan. Code lives in `src/crib/`.
+
 ## Environment variables
 
 Set these in `.env.local` for `vercel dev` and in the Vercel project settings for deploys. They are only ever read by the serverless function. Nothing secret is bundled into the client, and `.env*` files are gitignored.

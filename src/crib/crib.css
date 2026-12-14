@@ -1,0 +1,357 @@
+:root {
+  --navy: #0a0d1c;
+  --ink: #05060d;
+  --cream: #f2e9d0;
+  --sodium: #ff9a3c;
+  --pink: #ff3d7f;
+  --green: #5fe08a;
+  --dim: #8d93ad;
+  --display: 'Rubik Dirt', 'Impact', 'Arial Black', sans-serif;
+  --body: 'Chakra Petch', 'Trebuchet MS', 'Verdana', sans-serif;
+  --pad: clamp(8px, 1.6vmin, 18px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--navy);
+  color: var(--cream);
+  font-family: var(--body);
+  font-weight: 500;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+#fx {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(3, 4, 12, 0.6) 100%);
+}
+
+#fx.plain {
+  background: none;
+}
+
+.crib-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.crib-hud > * {
+  pointer-events: auto;
+}
+
+.crib-top {
+  position: absolute;
+  top: max(var(--pad), env(safe-area-inset-top));
+  left: var(--pad);
+  right: var(--pad);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.crib-room {
+  font-family: var(--display);
+  font-size: clamp(18px, 3.4vmin, 30px);
+  color: var(--sodium);
+  text-shadow: 2px 2px 0 var(--ink);
+  margin-right: auto;
+}
+
+.crib-finds,
+.crib-back {
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(5, 6, 13, 0.72);
+  border: 2px solid rgba(242, 233, 208, 0.25);
+  padding: 6px 10px;
+  color: var(--cream);
+}
+
+.crib-back {
+  pointer-events: auto;
+  text-decoration: none;
+}
+
+.crib-back:hover,
+.crib-back:focus-visible {
+  border-color: var(--sodium);
+  color: var(--sodium);
+}
+
+.crib-back.solo {
+  position: absolute;
+  top: max(var(--pad), env(safe-area-inset-top));
+  left: var(--pad);
+}
+
+.crib-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  background: rgba(242, 233, 208, 0.7);
+  pointer-events: none;
+}
+
+.crib-dot.hot {
+  background: var(--sodium);
+  box-shadow: 0 0 0 3px rgba(255, 154, 60, 0.35);
+}
+
+.crib-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(var(--pad), env(safe-area-inset-bottom)) + 64px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  font: inherit;
+  font-weight: 700;
+  font-size: clamp(15px, 2.4vmin, 19px);
+  color: var(--cream);
+  background: rgba(5, 6, 13, 0.85);
+  border: 2px solid var(--sodium);
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+.crib-prompt kbd {
+  font: inherit;
+  font-size: 0.8em;
+  background: var(--sodium);
+  color: var(--ink);
+  padding: 2px 8px;
+}
+
+.crib-caption {
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(var(--pad), env(safe-area-inset-bottom)) + 128px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(640px, calc(100vw - 24px));
+  margin: 0;
+  text-align: center;
+  font-size: clamp(15px, 2.5vmin, 20px);
+  line-height: 1.35;
+  background: rgba(5, 6, 13, 0.88);
+  border-left: 4px solid var(--pink);
+  padding: 10px 14px;
+  pointer-events: none;
+  user-select: text;
+}
+
+.crib-brim {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(46vw, 560px);
+  height: clamp(30px, 7vh, 60px);
+  background: #1e3a8a;
+  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+  box-shadow: 0 6px 0 #0c1a44;
+  pointer-events: none;
+}
+
+.crib-knob {
+  position: fixed;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border-radius: 50%;
+  background: rgba(242, 233, 208, 0.25);
+  border: 2px solid rgba(242, 233, 208, 0.6);
+  pointer-events: none;
+}
+
+.crib-radio {
+  position: absolute;
+  left: var(--pad);
+  bottom: max(var(--pad), env(safe-area-inset-bottom));
+  width: min(340px, calc(100vw - 2 * var(--pad)));
+  background: rgba(5, 6, 13, 0.85);
+  border: 2px solid rgba(242, 233, 208, 0.25);
+  padding: 8px;
+}
+
+.crib-radio .bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.crib-radio .now {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.crib-radio button {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: var(--green);
+  border: 0;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.crib-radio .fold {
+  background: transparent;
+  color: var(--dim);
+  border: 1px solid rgba(242, 233, 208, 0.25);
+}
+
+.crib-radio .frame:not(:empty) {
+  margin-top: 8px;
+  height: 80px;
+  overflow: hidden;
+}
+
+.crib-radio .note {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--dim);
+}
+
+.crib-radio.folded .frame {
+  height: 0;
+  margin: 0;
+}
+
+.crib-radio.folded .note {
+  display: none;
+}
+
+.crib-intro {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--pad);
+  background: radial-gradient(ellipse at 50% 40%, rgba(10, 13, 28, 0.35), rgba(5, 6, 13, 0.9));
+}
+
+.crib-card {
+  width: min(520px, 100%);
+  text-align: center;
+  background: rgba(5, 6, 13, 0.9);
+  border: 2px solid var(--sodium);
+  padding: clamp(18px, 4vmin, 34px);
+}
+
+.crib-card h1 {
+  margin: 4px 0 10px;
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: clamp(38px, 9vmin, 68px);
+  line-height: 1;
+  color: var(--sodium);
+  text-shadow: 3px 3px 0 var(--ink);
+}
+
+.crib-kicker {
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--pink);
+}
+
+.crib-blurb {
+  margin: 0 0 10px;
+  font-size: clamp(15px, 2.4vmin, 18px);
+  line-height: 1.4;
+}
+
+.crib-keys {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--dim);
+}
+
+.crib-enter {
+  font: inherit;
+  font-family: var(--display);
+  font-size: clamp(22px, 4.4vmin, 30px);
+  color: var(--ink);
+  background: var(--sodium);
+  border: 0;
+  padding: 10px 34px;
+  cursor: pointer;
+}
+
+.crib-enter:hover,
+.crib-enter:focus-visible {
+  background: var(--cream);
+}
+
+.crib-fine {
+  margin: 16px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--dim);
+}
+
+.crib-fail {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+}
+
+@media (max-width: 560px) {
+  .crib-finds {
+    display: none;
+  }
+  .crib-radio {
+    width: min(260px, calc(100vw - 2 * var(--pad)));
+  }
+}

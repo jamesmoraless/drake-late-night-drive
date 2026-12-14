@@ -73,3 +73,15 @@ Calls made while building from SPEC.md, where the spec left room or two parts pu
 - **What everyone said (owner's request).** New `/api/answers` function reading the existing answer counts: no new tables. Only valid, model-canonicalised answers are listed, never raw typed text. Today's list needs a finished run on that device.
 - **Challenge link (owner's request).** The shared link carries distance and day number as plain numbers; anything else in the address is ignored. The challenge is only scored against a drive on the same day. The share text gained a call to action and a line for the tower and walk-of-shame endings.
 
+## Drizzy's Crib (the walkaround at `/drizzy-crib`)
+
+Owner request: a no-score walkaround of the house, in the same style, reached only by typing the URL.
+
+- **An impression, not a copy.** The rooms come from what has been published (the 2020 magazine feature, videos shot at the house): great room with the chandelier and piano, full-size court, awards room, two-storey closet, the one-ton bed, the black marble tub, pool, garage. The layout is invented, there is no address, and everything is on one floor so it can be walked without stairs. A measured floor plan of a real home was neither available nor something to publish.
+- **Separate page, shared code.** `drizzy-crib/index.html` is a second Vite entry with its own script (`src/crib/`). It reuses the game's car builder, the driver figure, materials and sky, so the main game's bundle is unchanged. `vercel.json` rewrites `/drizzy-crib` to it; the dev and preview servers redirect the same path. The page is `noindex` and nothing in the game links to it.
+- **Collision is flat boxes.** Walls, furniture and closed doors are axis-aligned boxes; the player is a circle that slides along them (`src/crib/collide.ts`, unit-tested). A browser test flood-fills the map to prove the grounds are sealed and every interactable can be reached.
+- **A song per room** uses Spotify's official embed with its iframe API. Nothing is requested from Spotify until the visitor presses "House music", and no audio is hosted here. Track ids were checked against Spotify's public oEmbed endpoint.
+- **Jokes stay on the public record.** Captions are original lines; song and album titles appear, lyrics do not. No OVO owl, no artwork from the house's real art collection, no team logos. The pool guest is a plain blocky figure on an airplane float, a nod to a 2026 short-film cameo, shown doing nothing but waving. The one feud joke (the studio's aux rules) repeats no allegation.
+- **Finds counter.** "Found N of 30" is kept in `localStorage` (try/catch, falls back to this visit only). It is not a score and nothing is sent to the server.
+- **`window.__crib`** exposes teleport, use and map data for the browser tests.
+
