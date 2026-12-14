@@ -14,7 +14,7 @@ import { FOG_COLOR, glowTexture, skyTexture } from '../world/textures';
 import type { Collider, Zone } from './collide';
 import { touches } from './collide';
 import type { Sfx } from './sfx';
-import { checkerTexture, courtTexture, labelTexture, plankTexture, poolTexture, type LabelOptions } from './tex';
+import { checkerTexture, courtTexture, harlequinTexture, labelTexture, plankTexture, poolTexture, type LabelOptions } from './tex';
 
 export interface Thing {
   id: string;
@@ -66,6 +66,7 @@ const TRACKS = {
   bling: { id: '0wwPcA6wtMf6HUMpIRdeP7', title: 'Hotline Bling' },
   flex: { id: '1bDbXMyjaUIooNwFE9wn0N', title: 'Rich Flex' },
   passion: { id: '5mCPDVBb16L4XQwDdbRUpz', title: 'Passionfruit' },
+  controlla: { id: '3O8NlPh2LByMU9lSRSHedm', title: 'Controlla' },
 } as const;
 
 export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
@@ -189,6 +190,48 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     piece(cursor, to, 0, height, true);
   };
 
+  // --- Roofs and facade trim: a chateau outline of slate mansards and round dormers -----
+  const slate = mat(0x3f4450, 0x0a0b0e);
+  const paneGlow = mat(0xffc878, 0xc88a30);
+  const mansard = (x0: number, x1: number, z0: number, z1: number, base: number, rise = 2.4) => {
+    const w = x1 - x0 + 0.5;
+    const d = z1 - z0 + 0.5;
+    const inset = Math.min(1.3, w / 4, d / 4);
+    const geometry = new THREE.BoxGeometry(w, rise, d);
+    const at = geometry.getAttribute('position');
+    for (let i = 0; i < at.count; i++) {
+      if (at.getY(i) > 0) {
+        at.setX(i, at.getX(i) - Math.sign(at.getX(i)) * inset);
+        at.setZ(i, at.getZ(i) - Math.sign(at.getZ(i)) * inset);
+      }
+    }
+    geometry.computeVertexNormals();
+    const cx = (x0 + x1) / 2;
+    const cz = (z0 + z1) / 2;
+    const roof = new THREE.Mesh(geometry, slate);
+    roof.position.set(cx, base + 0.3 + rise / 2, cz);
+    scene.add(roof);
+    box(w + 0.3, 0.25, d + 0.3, stone, cx, base + 0.3, cz);
+    // Dormers with round windows on the faces seen from the forecourt and the pool.
+    const count = Math.max(1, Math.floor((w - 2) / 4));
+    for (const side of [1, -1] as const) {
+      for (let i = 0; i < count; i++) {
+        const x = cx + (i - (count - 1) / 2) * 4;
+        const z = cz + side * (d / 2 - inset * 0.55);
+        box(1, 1.1, 0.9, stone, x, base + 0.3 + rise * 0.5, z);
+        const pane = cyl(0.3, 0.3, 0.1, 10, paneGlow, x, base + 0.3 + rise * 0.55, z + side * 0.46);
+        pane.rotation.x = Math.PI / 2;
+      }
+    }
+  };
+  /** A framed window on a wall that faces +z (south) or -z (north). */
+  const facadeWindow = (x: number, y: number, z: number, w: number, h: number, side: 1 | -1 = 1) => {
+    box(w + 0.3, h + 0.3, 0.12, stone, x, y, z + side * 0.04);
+    box(w, h, 0.12, paneGlow, x, y, z + side * 0.08);
+    box(0.06, h, 0.14, mat(0x2a2622), x, y, z + side * 0.1);
+    box(w, 0.06, 0.14, mat(0x2a2622), x, y, z + side * 0.1);
+  };
+
   let floorLift = 0.02;
   const floor = (x0: number, x1: number, z0: number, z1: number, material: THREE.Material, y = (floorLift += 0.002)) => {
     const geometry = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
@@ -220,6 +263,7 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     floor(x0, x1, z0, z1, floorMaterial);
     // Edges stop inside the walls, so a low ceiling never pokes into a taller room next door.
     box(x1 - x0 + 0.1, 0.3, z1 - z0 + 0.1, mat(ceiling, 0x0a0908), (x0 + x1) / 2, height + 0.15, (z0 + z1) / 2);
+    mansard(x0, x1, z0, z1, height);
   };
 
   interface DoorOptions {
@@ -335,7 +379,11 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
   wall('x', 22, -5, 5, TALL, [{ c: 0, w: 2.4, h: 3 }]);
   wall('x', 26, 5, 31, H, [{ c: 18, w: 12, h: 3.2 }]);
   wall('z', 5, 22, 26, H);
-  wall('z', -5, 10, 22, TALL);
+  wall('z', -5, 10, 22, TALL, [{ c: 19, w: 1.4 }]);
+  // West pavilion, matching the garage wing across the court.
+  wall('x', 26, -22, -5, H);
+  wall('z', -22, 10, 26, H);
+  wall('z', -5, 22, 26, H);
   wall('z', 5, 10, 22, TALL, [{ c: 19, w: 1.4 }]);
   // Great room.
   wall('x', 10, -9, 9, TALL, [{ c: 0, w: 10, h: 7 }]);
@@ -373,9 +421,11 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
   room('vault', 'The Vault', -22, -15, -15, -10, 3.2, mat(0x1c1e24, 0x060708), TRACKS.jimmy, 0x7dffb0, 0.8, 0x14161a);
   zone('court', 'The Court', -52, -22, -9, 9, TRACKS.nice, 0xfff6e6, 1.35);
   box(30.1, 0.3, 18.1, mat(0x23252c, 0x08090b), -37, TALL + 0.15, 0);
+  mansard(-52, -22, -9, 9, TALL);
   room('awards', 'Awards Room', 9, 20, 2, 10, H, textured(marble, 5.5, 4, 0x08080a), TRACKS.plan, 0xffe2a0, 1.1);
   room('bedroom', 'Bedroom', 9, 24, -10, 2, H, textured(carpet, 7, 6, 0x08070a), TRACKS.marvins, 0xffb48a, 0.85);
   room('closet', 'The Closet', 24, 32, -10, 2, 6.5, textured(wood, 4, 6, 0x0a0705), TRACKS.bling, 0xffe6c4, 1.15);
+  room('cinema', 'Screening Room', -22, -5, 10, 26, H, textured(carpet, 8, 8, 0x08070a), TRACKS.controlla, 0xc8a0ff, 0.8, 0x18141f);
   room('garage', 'Garage', 5, 31, 10, 26, H, textured(checkerTexture('#2b2d33', '#33353c'), 13, 8, 0x08080a), TRACKS.flex, 0xdfe8ff, 1.15, 0x1c1d22);
   zone('pool', 'The Pool', -15, 15, -30, -6, TRACKS.passion, 0x7fd8ff, 0.9);
   zone('forecourt', 'Forecourt', -22, 31, 10, 41, TRACKS.feelings, 0xffb070, 0.8);
@@ -383,6 +433,7 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
   door('front', 'the front door', 'x', 22, 0, 2.4, { h: 3, kind: 'double', color: 0x1b1512 });
   door('garage-door', 'the garage door', 'x', 26, 18, 12, { h: 3.2, kind: 'roller', color: 0x3b3d45 });
   door('garage-side', 'the garage', 'z', 5, 19, 1.4);
+  door('cinema-door', 'the screening room', 'z', -5, 19, 1.4, { color: 0x1d1826 });
   door('kitchen-door', 'the kitchen', 'z', -9, 5, 1.4);
   door('studio-door', 'the studio', 'z', -9, -3, 1.4, { color: 0x1d1826 });
   door('awards-door', 'the awards room', 'z', 9, 6, 1.4);
@@ -417,25 +468,74 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     scene.add(fixed);
   }
 
-  // Tall lit windows on the outside walls.
-  const windowGlow = mat(0xffc878, 0xc88a30);
-  for (const x of [-3.4, 3.4]) box(1.2, 4.6, 0.1, windowGlow, x, 4.6, 22.2);
-  for (const x of [-19, -15.5, -12]) box(1.6, 2.2, 0.1, windowGlow, x, 2.2, 10.2);
-  for (const x of [8, 28]) box(0.5, 0.5, 0.2, mat(0xffe2a8, 0xffb050), x, 3.6, 26.2);
-  for (const x of [8, 28]) lamp(x, 3.6, 26.5, 0xffa040, 3);
-  box(10.6, 0.5, 0.6, mat(0xa89c84, 0x181510), 0, TALL + 0.5, 22);
+  // Facade: tall windows, a columned porch with a pediment, and round steps.
+  for (const x of [-3.6, 3.6]) facadeWindow(x, 3.2, 22.15, 1.1, 3.6);
+  for (const x of [-3.6, 0, 3.6]) facadeWindow(x, 6.6, 22.15, 1.1, 1.5);
+  for (const x of [-19, -15.5, -12, -8.5]) facadeWindow(x, 2.1, 26.15, 1.5, 2.4);
+  for (const x of [7.4, 9.9, 26.1, 28.6]) facadeWindow(x, 2.1, 26.15, 1.3, 2.4);
+  for (const x of [-9, 9]) facadeWindow(x * 0.78, 6, -6.15, 1.6, 2.2, -1);
+  for (const x of [-2.2, 2.2]) {
+    block(0.5, 0.3, 0.5, stone, x, 0.15, 23.3);
+    cyl(0.2, 0.24, 4.3, 8, stone, x, 2.45, 23.3);
+    box(0.5, 0.2, 0.5, stone, x, 4.7, 23.3);
+  }
+  box(5.6, 0.5, 1.5, stone, 0, 5.05, 22.85);
+  const gable = new THREE.Shape();
+  gable.moveTo(-3, 0);
+  gable.lineTo(3, 0);
+  gable.lineTo(0, 1.5);
+  gable.closePath();
+  const pediment = new THREE.Mesh(new THREE.ExtrudeGeometry(gable, { depth: 1.5, bevelEnabled: false }), stone);
+  pediment.position.set(0, 5.3, 22.1);
+  scene.add(pediment);
+  for (const [r, h] of [
+    [2.5, 0.06],
+    [1.95, 0.12],
+  ] as const) {
+    const stepGeometry = new THREE.CylinderGeometry(r, r, h, 14, 1, false, -Math.PI / 2, Math.PI);
+    const step = new THREE.Mesh(stepGeometry, mat(0xc9bea6, 0x1c1912));
+    step.position.set(0, h / 2, 22.15);
+    scene.add(step);
+  }
+  for (const x of [-18, 18]) lamp(x === 18 ? 18 : -13.5, 3.9, 26.5, 0xffa040, 3);
+  // Clipped hedges and white flowers along the pavilion fronts.
+  const border = (x0: number, x1: number, z: number) => {
+    block(x1 - x0, 0.7, 0.7, mat(0x14301c, 0x040a06), (x0 + x1) / 2, 0.35, z);
+    for (let x = x0 + 0.4; x < x1; x += 0.9) box(0.22, 0.14, 0.22, mat(0xf2efe6, 0x4a4840), x, 0.74, z + 0.2);
+  };
+  border(-21.6, -5.6, 26.8);
+  border(5.6, 11.6, 26.8);
+  border(24.4, 30.6, 26.8);
 
   // --- Forecourt ----------------------------------------------------------------------
   floor(-22, 31, 22, 40, textured(paving, 26, 9, 0x070709), 0.008);
-  floor(-2, 2, 22, 40, mat(0x4a4a56, 0x0a0a0c), 0.014);
+  floor(-9, 9, 27.6, 38.6, textured(harlequinTexture(), 9, 5.5, 0x100e0a), 0.014);
   const hedge = (x0: number, x1: number, z0: number, z1: number) => block(x1 - x0, 1.9, z1 - z0, mat(0x14301c, 0x040a06), (x0 + x1) / 2, 0.95, (z0 + z1) / 2);
-  hedge(-22.6, -22, 10, 40.6);
+  hedge(-22.6, -22, 26, 40.6);
   hedge(31, 31.6, 26, 40.6);
   hedge(-22, -3.4, 40, 40.6);
   hedge(3.4, 31, 40, 40.6);
   for (const x of [-3, 3]) {
     block(0.8, 3, 0.8, stone, x, 1.5, 40.3);
-    lamp(x, 3.4, 40.3, 0xffa040, 3.4);
+    box(1, 0.2, 1, stone, x, 3.1, 40.3);
+    box(0.36, 0.5, 0.36, mat(0xffe2a8, 0xffb050), x, 3.45, 40.3);
+    cyl(0, 0.3, 0.3, 4, slate, x, 3.85, 40.3);
+    lamp(x, 3.45, 40.3, 0xffa040, 3.4);
+  }
+  // Topiary: clipped balls along the drive, cones in planters by the door.
+  const green = mat(0x1b4a28, 0x05120a);
+  for (const x of [-10.5, 10.5]) {
+    for (const z of [29, 32, 35, 38]) {
+      solid(x - 0.5, x + 0.5, z - 0.5, z + 0.5);
+      cyl(0.08, 0.1, 0.7, 6, mat(0x3a2a1e), x, 0.35, z);
+      const ballShrub = new THREE.Mesh(new THREE.IcosahedronGeometry(0.75, 1), green);
+      ballShrub.position.set(x, 1.3, z);
+      scene.add(ballShrub);
+    }
+  }
+  for (const x of [-4, 4]) {
+    block(0.9, 0.7, 0.9, stone, x, 0.35, 24.9);
+    cyl(0, 0.55, 1.9, 8, green, x, 1.65, 24.9);
   }
   solid(-2.6, 2.6, 40.1, 40.5);
   for (let i = 0; i < 12; i++) box(0.08, 2.4, 0.08, mat(0x101014, 0x040405), -2.4 + i * 0.44, 1.2, 40.3);
@@ -458,8 +558,8 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
   const reachOfCar = Math.max(parked.size.x, parked.size.z) / 2;
   solid(-9 - reachOfCar * 0.8, -9 + reachOfCar * 0.8, 31 - reachOfCar * 0.8, 31 + reachOfCar * 0.8);
   look('ride', -9, 1, 31, 'Look at your car', 'Your ride from the Gardiner. It looks a little nervous parked here.', reachOfCar + 2);
-  sign(["IF YOU'RE READING THIS", 'WIPE YOUR FEET'], 2.2, 0.9, 0, 0.035, 24.6, 'up', { bg: '#3a2c1c', fg: '#f2e9d0', size: 20 });
-  look('mat', 0, 0.2, 24.6, 'Read the doormat', "\"If you're reading this, wipe your feet.\"", 2.2);
+  sign(["IF YOU'RE READING THIS", 'WIPE YOUR FEET'], 2.2, 0.9, 0, 0.135, 23.5, 'up', { bg: '#3a2c1c', fg: '#f2e9d0', size: 20 });
+  look('mat', 0, 0.2, 23.6, 'Read the doormat', "\"If you're reading this, wipe your feet.\"", 2.2);
 
   // --- Front hall -------------------------------------------------------------------------
   const chandelier = (x: number, y: number, z: number, radius: number, rings: number) => {
@@ -865,6 +965,30 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
   closetLight.position.set(28, 5.6, -4);
   scene.add(closetLight);
 
+  // --- Screening room (west pavilion) ---------------------------------------------------------------
+  const screen = sign(['NOW SHOWING', 'HIS OWN TOUR FILM', '(4th time this week)'], 9, 3.4, -21.72, 2.3, 18, 'e', { width: 512, height: 192, bg: '#1a1030', fg: '#f2e9d0', size: 40 });
+  box(0.1, 3.7, 9.4, mat(0x0a0a0e), -21.84, 2.3, 18);
+  const screenGlow = lamp(-20.8, 2.3, 18, 0x9a7cff, 7);
+  tickers.push((time) => {
+    const flicker = 0.8 + Math.sin(time * 7) * 0.08 + Math.sin(time * 17) * 0.06;
+    (screen.material as THREE.MeshBasicMaterial).color.setScalar(flicker);
+    screenGlow.scale.setScalar(7 * flicker);
+  });
+  look('screen', -20.6, 2, 18, 'Watch the screen', 'Now showing: his own tour film, for the fourth time this week. He mouths every word.', 6);
+  for (const x of [-16, -12.8, -9.6]) {
+    for (let i = 0; i < 4; i++) {
+      const z = 13.5 + i * 2.6;
+      if (x === -9.6 && i === 2) continue;
+      block(1.1, 0.5, 1.5, mat(0x4a1420, 0x120508), x, 0.25, z);
+      box(0.3, 0.9, 1.5, mat(0x4a1420, 0x120508), x + 0.5, 0.75, z);
+    }
+  }
+  block(0.9, 1.5, 0.9, mat(0xb01e28, 0x300608), -6, 0.75, 24.8);
+  box(0.8, 0.6, 0.8, mat(0xffe9a0, 0xb08a20), -6, 1.75, 24.8);
+  box(1, 0.12, 1, mat(0xb01e28, 0x300608), -6, 2.1, 24.8);
+  lamp(-6, 1.8, 24.8, 0xffd070, 1.6);
+  look('popcorn', -6, 1.4, 24.6, 'Check the popcorn machine', 'Popcorn machine. One flavour: truffle butter.');
+
   // --- Garage -----------------------------------------------------------------------------------------------------
   CARS.forEach((record, i) => {
     const car = buildCar(record.id, { showroom: true });
@@ -934,6 +1058,12 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
       frond.translateZ(0.7);
     }
   }
+  // Pool house at the far end.
+  block(9, 3.2, 2.4, stone, 0, 1.6, -28.6);
+  mansard(-4.5, 4.5, -29.8, -27.4, 3.05, 1.6);
+  box(1.3, 2.3, 0.1, mat(0x1b1512, 0x070504), 0, 1.15, -27.36);
+  for (const x of [-2.8, 2.8]) facadeWindow(x, 1.7, -27.42, 1.3, 1.6);
+  look('poolhouse', 0, 1.4, -27.4, 'Try the pool house', 'Locked. A sign says "towels inside". The towels have a rider.', 2.6);
   // The neighbour on the airplane float.
   const float = new THREE.Group();
   const white = mat(0xf6f6f6, 0x4a4a4a);

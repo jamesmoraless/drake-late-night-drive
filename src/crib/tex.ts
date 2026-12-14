@@ -127,3 +127,19 @@ export function poolTexture(): THREE.CanvasTexture {
   }
   return finish(c, true);
 }
+
+/** Courtyard paving: pale stone set in a diamond pattern. */
+export function harlequinTexture(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(32, 32);
+  ctx.fillStyle = '#8f8572';
+  ctx.fillRect(0, 0, 32, 32);
+  ctx.fillStyle = '#b9ad94';
+  ctx.beginPath();
+  ctx.moveTo(16, 1);
+  ctx.lineTo(31, 16);
+  ctx.lineTo(16, 31);
+  ctx.lineTo(1, 16);
+  ctx.closePath();
+  ctx.fill();
+  return finish(c, true);
+}
