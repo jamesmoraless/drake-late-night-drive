@@ -1075,10 +1075,14 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
   const guest = new THREE.Group();
   const skin = mat(0xd9a57e, 0x3a2414);
   const bikini = mat(0xffd21e, 0x6a5206);
-  box(0.4, 0.2, 0.6, skin, 0, 0.26, 0.1, guest);
-  box(0.42, 0.22, 0.18, bikini, 0, 0.26, 0.22, guest);
-  box(0.42, 0.22, 0.2, bikini, 0, 0.26, -0.4, guest);
-  for (const x of [-0.11, 0.11]) box(0.15, 0.15, 0.8, skin, x, 0.24, -0.9, guest);
+  // Shoulders, a narrower waist and hips, so she reads as a woman at this size.
+  box(0.4, 0.2, 0.28, skin, 0, 0.26, 0.27, guest);
+  box(0.3, 0.18, 0.22, skin, 0, 0.25, 0.03, guest);
+  box(0.42, 0.22, 0.16, bikini, 0, 0.26, 0.25, guest);
+  box(0.34, 0.07, 0.14, bikini, 0, 0.385, 0.25, guest);
+  box(0.44, 0.22, 0.24, bikini, 0, 0.26, -0.2, guest);
+  for (const x of [-0.12, 0.12]) box(0.17, 0.16, 1, skin, x, 0.24, -0.8, guest);
+  box(0.4, 0.08, 0.5, mat(0x2a1a12, 0x0a0604), 0, 0.2, 0.86, guest);
   for (const x of [-0.3, 0.3]) box(0.13, 0.13, 0.55, skin, x, 0.24, 0.15, guest);
   box(0.26, 0.26, 0.26, skin, 0, 0.3, 0.56, guest);
   box(0.3, 0.22, 0.34, mat(0x2a1a12, 0x0a0604), 0, 0.3, 0.66, guest);
