@@ -1,7 +1,7 @@
 /** Drizzy's Crib: a walkaround easter egg at /drizzy-crib. No score, no goal. */
 import * as THREE from 'three';
 import { loadCar, loadSettings } from '../storage';
-import { slide, zoneAt } from './collide';
+import { heightAt, slide, zoneAt } from './collide';
 import { Controls } from './controls';
 import { buildHouse, type RoomZone, type Thing } from './house';
 import { RoomRadio } from './radio';
@@ -143,7 +143,7 @@ function boot(): void {
   };
 
   // --- State -----------------------------------------------------------------------
-  const pos = { x: house.spawn.x, z: house.spawn.z };
+  const pos = { x: house.spawn.x, y: 0, z: house.spawn.z };
   controls.yaw = house.spawn.yaw;
   let target: Thing | null = null;
   let zone: RoomZone | null = null;
@@ -182,7 +182,7 @@ function boot(): void {
       const dx = item.x - pos.x;
       const dz = item.z - pos.z;
       const distance = Math.hypot(dx, dz);
-      if (distance > item.reach) continue;
+      if (distance > item.reach || Math.abs(item.y - (pos.y + 1.2)) > 2.3) continue;
       const facing = distance < 0.6 ? 1 : (dx * fx_ + dz * fz) / distance;
       if (facing < 0.55) continue;
       const score = facing * 2 - distance / item.reach;
@@ -200,7 +200,7 @@ function boot(): void {
     radio.setTrack(next?.track ?? null);
     lightGoal.set(next?.light ?? 0x8090c0);
   };
-  enterZone(zoneAt(house.zones, pos.x, pos.z));
+  enterZone(zoneAt(house.zones, pos.x, pos.z, pos.y));
 
   // --- Loop ------------------------------------------------------------------------------
   const resize = () => {
@@ -228,13 +228,14 @@ function boot(): void {
     const cos = Math.cos(controls.yaw);
     const dx = (-sin * input.forward + cos * input.strafe) * speed * dt;
     const dz = (-cos * input.forward - sin * input.strafe) * speed * dt;
-    const next = slide(pos.x, pos.z, dx, dz, RADIUS, house.colliders);
+    const next = slide(pos.x, pos.z, dx, dz, RADIUS, house.colliders, pos.y);
     const moved = Math.hypot(next.x - pos.x, next.z - pos.z);
     pos.x = next.x;
     pos.z = next.z;
+    pos.y = heightAt(pos.x, pos.z, pos.y, house.ramps, house.levels);
     bob += moved * 1.9;
 
-    const here = zoneAt(house.zones, pos.x, pos.z);
+    const here = zoneAt(house.zones, pos.x, pos.z, pos.y);
     if (here !== zone) enterZone(here);
     lightColor.lerp(lightGoal, Math.min(1, dt * 3));
     level += ((zone?.level ?? 0.7) - level) * Math.min(1, dt * 3);
@@ -244,9 +245,9 @@ function boot(): void {
     carried.intensity = 12 * level;
 
     house.update(time, dt, pos.x, pos.z);
-    camera.position.set(pos.x, EYE + Math.sin(bob) * 0.035, pos.z);
+    camera.position.set(pos.x, pos.y + EYE + Math.sin(bob) * 0.035, pos.z);
     camera.rotation.set(controls.pitch, controls.yaw, 0);
-    carried.position.set(pos.x, EYE + 0.5, pos.z);
+    carried.position.set(pos.x, pos.y + EYE + 0.5, pos.z);
 
     const picked = controls.enabled ? pickTarget() : null;
     if (picked !== target || (picked && prompt.dataset.label !== picked.label())) {
@@ -267,15 +268,16 @@ function boot(): void {
 
   // A small handle for automated tests, and for the curious.
   (window as unknown as { __crib: unknown }).__crib = {
-    go(x: number, z: number, yaw = controls.yaw, pitch = 0) {
+    go(x: number, z: number, yaw = controls.yaw, pitch = 0, y = 0) {
       pos.x = x;
+      pos.y = y;
       pos.z = z;
       controls.yaw = yaw;
       controls.pitch = pitch;
     },
     use,
-    where: () => ({ x: pos.x, z: pos.z, yaw: controls.yaw, room: zone?.id ?? null, target: target?.id ?? null }),
-    things: () => house.things.map((item) => ({ id: item.id, x: item.x, z: item.z, reach: item.reach, egg: item.egg ?? null })),
+    where: () => ({ x: pos.x, y: pos.y, z: pos.z, yaw: controls.yaw, room: zone?.id ?? null, target: target?.id ?? null }),
+    things: () => house.things.map((item) => ({ id: item.id, x: item.x, y: item.y, z: item.z, reach: item.reach, egg: item.egg ?? null })),
     colliders: () => house.colliders.map((c) => ({ ...c })),
   };
 }

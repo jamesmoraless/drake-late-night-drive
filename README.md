@@ -173,7 +173,7 @@ vercel dev
 
 ## The secret level
 
-Add `/drizzy-crib` to the URL to walk around a low-poly impression of the house: no score, no timer. Open the doors, the fridge, the watch drawer and the garage, try on the hat, miss some shots on the court, find the vault. Each room has its own song through the official Spotify player (off until you press "House music"). It is a parody set built from published photos and videos, not a floor plan. Code lives in `src/crib/`.
+Add `/drizzy-crib` to the URL to walk around a low-poly impression of the house: no score, no timer. Open the doors, the fridge, the watch drawer and the garage, try on the hat, miss some shots on the court, find the vault. Stairs in the front hall lead to an upstairs and a basement. Each room has its own song through the official Spotify player (off until you press "House music"). It is a parody set built from published photos and videos, not a floor plan. Code lives in `src/crib/`.
 
 ## Environment variables
 

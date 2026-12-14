@@ -11,7 +11,7 @@ import { buildCar } from '../world/car';
 import { buildFigure } from '../world/figure';
 import { flat } from '../world/materials';
 import { FOG_COLOR, glowTexture, skyTexture } from '../world/textures';
-import type { Collider, Zone } from './collide';
+import type { Collider, Ramp, Zone } from './collide';
 import { touches } from './collide';
 import type { Sfx } from './sfx';
 import { checkerTexture, courtTexture, harlequinTexture, labelTexture, plankTexture, poolTexture, type LabelOptions } from './tex';
@@ -30,6 +30,7 @@ export interface Thing {
 }
 
 export interface RoomZone extends Zone {
+  floor: number;
   id: string;
   name: string;
   track: { id: string; title: string } | null;
@@ -43,6 +44,9 @@ export interface House {
   colliders: Collider[];
   things: Thing[];
   zones: RoomZone[];
+  ramps: Ramp[];
+  /** Floor heights: basement, ground, upstairs. */
+  levels: number[];
   eggs: string[];
   spawn: { x: number; z: number; yaw: number };
   onHat: (worn: boolean) => void;
@@ -52,6 +56,11 @@ export interface House {
 const T = 0.3;
 const H = 4.4;
 const TALL = 8;
+/** Upstairs floor height: the top of the ground-floor ceiling slab. */
+const UPPER = H + 0.3;
+const UPPER_H = TALL - UPPER;
+const BASEMENT = -4.4;
+const BASEMENT_H = 3.9;
 
 const TRACKS = {
   feelings: { id: '2G7V7zsVDxg1yRsu7Ew9RJ', title: 'In My Feelings' },
@@ -67,6 +76,12 @@ const TRACKS = {
   flex: { id: '1bDbXMyjaUIooNwFE9wn0N', title: 'Rich Flex' },
   passion: { id: '5mCPDVBb16L4XQwDdbRUpz', title: 'Passionfruit' },
   controlla: { id: '3O8NlPh2LByMU9lSRSHedm', title: 'Controlla' },
+  hold: { id: '6jdOi5U5LBzQrc4c1VT983', title: "Hold On, We're Going Home" },
+  grave: { id: '5ry2OE6R2zPQFDO85XkgRb', title: 'Money In The Grave' },
+  energy: { id: '79XrkTOfV1AqySNjVlygpW', title: 'Energy' },
+  care: { id: '4wTMBYRE6xVTIUQ6fEudsJ', title: 'Take Care' },
+  nonstop: { id: '0TlLq3lA83rQOYtrqBqSct', title: 'Nonstop' },
+  best: { id: '3QLjDkgLh9AOEHlhQtDuhs', title: 'Best I Ever Had' },
 } as const;
 
 export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
@@ -83,6 +98,8 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     colliders,
     things,
     zones,
+    ramps: [],
+    levels: [BASEMENT, 0, UPPER],
     eggs: [],
     spawn: { x: 0, z: 36.5, yaw: 0 },
     onHat: () => {},
@@ -111,20 +128,34 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     return flat(0xffffff, { map: copy, emissive });
   };
   type Parent = THREE.Object3D;
-  const box = (w: number, h: number, d: number, material: THREE.Material, x: number, y: number, z: number, parent: Parent = scene) => {
+  // Where new pieces go: the scene, or a group lifted to another floor's height.
+  let stage: Parent = scene;
+  let baseY = 0;
+  const onFloor = (y: number, build: () => void) => {
+    const group = new THREE.Group();
+    group.position.y = y;
+    scene.add(group);
+    stage = group;
+    baseY = y;
+    build();
+    stage = scene;
+    baseY = 0;
+  };
+  const box = (w: number, h: number, d: number, material: THREE.Material, x: number, y: number, z: number, parent: Parent = stage) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
     mesh.position.set(x, y, z);
     parent.add(mesh);
     return mesh;
   };
-  const cyl = (rt: number, rb: number, h: number, seg: number, material: THREE.Material, x: number, y: number, z: number, parent: Parent = scene) => {
+  const cyl = (rt: number, rb: number, h: number, seg: number, material: THREE.Material, x: number, y: number, z: number, parent: Parent = stage) => {
     const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), material);
     mesh.position.set(x, y, z);
     parent.add(mesh);
     return mesh;
   };
-  const solid = (x0: number, x1: number, z0: number, z1: number): Collider => {
-    const c: Collider = { x0: Math.min(x0, x1), x1: Math.max(x0, x1), z0: Math.min(z0, z1), z1: Math.max(z0, z1) };
+  /** y0 and y1 are measured from the current floor. */
+  const solid = (x0: number, x1: number, z0: number, z1: number, y0 = -0.3, y1 = 3.6): Collider => {
+    const c: Collider = { x0: Math.min(x0, x1), x1: Math.max(x0, x1), z0: Math.min(z0, z1), z1: Math.max(z0, z1), y0: baseY + y0, y1: baseY + y1 };
     colliders.push(c);
     return c;
   };
@@ -133,7 +164,7 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     solid(x - w / 2, x + w / 2, z - d / 2, z + d / 2);
     return box(w, h, d, material, x, y, z);
   };
-  const lamp = (x: number, y: number, z: number, color: number, size = 2.4, parent: Parent = scene) => {
+  const lamp = (x: number, y: number, z: number, color: number, size = 2.4, parent: Parent = stage) => {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sprite, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     s.scale.set(size, size, 1);
     s.position.set(x, y, z);
@@ -141,7 +172,7 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     return s;
   };
   /** A flat sign. `face` is the direction it looks: 'n' is -z, 's' is +z, 'e' is +x, 'w' is -x, 'up' lies on the floor. */
-  const sign = (lines: string[], w: number, h: number, x: number, y: number, z: number, face: 'n' | 's' | 'e' | 'w' | 'up', options: LabelOptions = {}, parent: Parent = scene) => {
+  const sign = (lines: string[], w: number, h: number, x: number, y: number, z: number, face: 'n' | 's' | 'e' | 'w' | 'up', options: LabelOptions = {}, parent: Parent = stage) => {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: labelTexture(lines, options) }));
     mesh.position.set(x, y, z);
     if (face === 'n') mesh.rotation.y = Math.PI;
@@ -152,7 +183,7 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     return mesh;
   };
   const thing = (id: string, x: number, y: number, z: number, label: string | (() => string), use: () => string, egg?: string, reach = 2.6): Thing => {
-    const item: Thing = { id, x, y, z, reach, label: typeof label === 'string' ? () => label : label, use, egg };
+    const item: Thing = { id, x, y: y + baseY, z, reach, label: typeof label === 'string' ? () => label : label, use, egg };
     things.push(item);
     if (egg && !house.eggs.includes(egg)) house.eggs.push(egg);
     return item;
@@ -167,6 +198,8 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     c: number;
     w: number;
     h?: number;
+    /** Height of the sill, for an opening on the floor above. */
+    base?: number;
   }
   /** A wall along the x axis at z = at (axis 'x'), or along z at x = at (axis 'z'), with door gaps. */
   const wall = (axis: Axis, at: number, from: number, to: number, height: number, gaps: Gap[] = [], material: THREE.Material = stone) => {
@@ -175,16 +208,18 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
       const mid = (a + b) / 2;
       if (axis === 'x') {
         box(b - a, y1 - y0, T, material, mid, (y0 + y1) / 2, at);
-        if (blocks) solid(a, b, at - T / 2, at + T / 2);
+        if (blocks) solid(a, b, at - T / 2, at + T / 2, y0, y1);
       } else {
         box(T, y1 - y0, b - a, material, at, (y0 + y1) / 2, mid);
-        if (blocks) solid(at - T / 2, at + T / 2, a, b);
+        if (blocks) solid(at - T / 2, at + T / 2, a, b, y0, y1);
       }
     };
     let cursor = from;
     for (const gap of [...gaps].sort((p, q) => p.c - q.c)) {
+      const sill = gap.base ?? 0;
       piece(cursor, gap.c - gap.w / 2, 0, height, true);
-      piece(gap.c - gap.w / 2, gap.c + gap.w / 2, gap.h ?? 2.5, height, false);
+      piece(gap.c - gap.w / 2, gap.c + gap.w / 2, 0, sill, true);
+      piece(gap.c - gap.w / 2, gap.c + gap.w / 2, sill + (gap.h ?? 2.5), height, true);
       cursor = gap.c + gap.w / 2;
     }
     piece(cursor, to, 0, height, true);
@@ -210,7 +245,7 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     const cz = (z0 + z1) / 2;
     const roof = new THREE.Mesh(geometry, slate);
     roof.position.set(cx, base + 0.3 + rise / 2, cz);
-    scene.add(roof);
+    stage.add(roof);
     box(w + 0.3, 0.25, d + 0.3, stone, cx, base + 0.3, cz);
     // Dormers with round windows on the faces seen from the forecourt and the pool.
     const count = Math.max(1, Math.floor((w - 2) / 4));
@@ -232,17 +267,30 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     box(w, 0.06, 0.14, mat(0x2a2622), x, y, z + side * 0.1);
   };
 
+  /** The rectangles left when a hole is cut out of a larger rectangle. */
+  const around = (x0: number, x1: number, z0: number, z1: number, hole?: Zone): [number, number, number, number][] => {
+    if (!hole) return [[x0, x1, z0, z1]];
+    const parts: [number, number, number, number][] = [
+      [x0, x1, z0, hole.z0],
+      [x0, x1, hole.z1, z1],
+      [x0, hole.x0, hole.z0, hole.z1],
+      [hole.x1, x1, hole.z0, hole.z1],
+    ];
+    return parts.filter(([a, b, c, d]) => b - a > 0.01 && d - c > 0.01);
+  };
+  const STAIRWELL: Zone = { x0: 3.25, x1: 4.85, z0: 11.6, z1: 18.6 };
+
   let floorLift = 0.02;
   const floor = (x0: number, x1: number, z0: number, z1: number, material: THREE.Material, y = (floorLift += 0.002)) => {
     const geometry = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
     geometry.rotateX(-Math.PI / 2);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
-    scene.add(mesh);
+    stage.add(mesh);
     return mesh;
   };
   const zone = (id: string, name: string, x0: number, x1: number, z0: number, z1: number, track: RoomZone['track'], light: number, level: number) => {
-    zones.push({ id, name, x0, x1, z0, z1, track, light, level });
+    zones.push({ id, name, x0, x1, z0, z1, track, light, level, floor: baseY });
   };
   /** An indoor room: zone, floor and a ceiling slab that doubles as the roof. */
   const room = (
@@ -257,13 +305,15 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     track: RoomZone['track'],
     light: number,
     level: number,
-    ceiling = 0x2a2622,
+    extra: { ceiling?: number; roof?: boolean; floorHole?: Zone; ceilingHole?: Zone } = {},
   ) => {
+    const { ceiling = 0x2a2622, roof = true } = extra;
     zone(id, name, x0, x1, z0, z1, track, light, level);
-    floor(x0, x1, z0, z1, floorMaterial);
+    for (const [a, b, c, d] of around(x0, x1, z0, z1, extra.floorHole)) floor(a, b, c, d, floorMaterial);
     // Edges stop inside the walls, so a low ceiling never pokes into a taller room next door.
-    box(x1 - x0 + 0.1, 0.3, z1 - z0 + 0.1, mat(ceiling, 0x0a0908), (x0 + x1) / 2, height + 0.15, (z0 + z1) / 2);
-    mansard(x0, x1, z0, z1, height);
+    for (const [a, b, c, d] of around(x0 - 0.05, x1 + 0.05, z0 - 0.05, z1 + 0.05, extra.ceilingHole))
+      box(b - a, 0.3, d - c, mat(ceiling, 0x0a0908), (a + b) / 2, height + 0.15, (c + d) / 2);
+    if (roof) mansard(x0, x1, z0, z1, height);
   };
 
   interface DoorOptions {
@@ -286,7 +336,7 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
       root.position.set(at, 0, c);
       root.rotation.y = -Math.PI / 2;
     }
-    scene.add(root);
+    stage.add(root);
     const material = glass
       ? new THREE.MeshLambertMaterial({ color: 0x9fc4d8, emissive: 0x10202a, transparent: true, opacity: 0.35, flatShading: true })
       : mat(color, 0x0a0705);
@@ -367,7 +417,7 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
   const starGeometry = new THREE.BufferGeometry();
   starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
   scene.add(new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0xcfd6ff, size: 1.6, sizeAttenuation: false, fog: false })));
-  floor(-150, 150, -150, 150, mat(0x0e1712), -0.03);
+  for (const [a, b, c, d] of around(-150, 150, -150, 150, STAIRWELL)) floor(a, b, c, d, mat(0x0e1712), -0.03);
 
   // --- Structure --------------------------------------------------------------------
   const marble = checkerTexture('#15141a', '#2a2830');
@@ -379,17 +429,17 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
   wall('x', 22, -5, 5, TALL, [{ c: 0, w: 2.4, h: 3 }]);
   wall('x', 26, 5, 31, H, [{ c: 18, w: 12, h: 3.2 }]);
   wall('z', 5, 22, 26, H);
-  wall('z', -5, 10, 22, TALL, [{ c: 19, w: 1.4 }]);
+  wall('z', -5, 10, 22, TALL, [{ c: 20.3, w: 1.4 }, { c: 11.3, w: 1.4, base: UPPER, h: 2.4 }]);
   // West pavilion, matching the garage wing across the court.
   wall('x', 26, -22, -5, H);
   wall('z', -22, 10, 26, H);
   wall('z', -5, 22, 26, H);
-  wall('z', 5, 10, 22, TALL, [{ c: 19, w: 1.4 }]);
+  wall('z', 5, 10, 22, TALL, [{ c: 20.3, w: 1.4 }]);
   // Great room.
   wall('x', 10, -9, 9, TALL, [{ c: 0, w: 10, h: 7 }]);
-  wall('z', -9, -6, 10, TALL, [{ c: 5, w: 1.4 }, { c: -3, w: 1.4 }]);
+  wall('z', -9, -6, 10, TALL, [{ c: 5, w: 1.4 }, { c: -3, w: 1.4 }, { c: -5, w: 1.2, base: UPPER, h: 2.4 }]);
   wall('z', -9, -10, -6, H);
-  wall('z', 9, -6, 10, TALL, [{ c: 6, w: 1.4 }, { c: -2, w: 1.4 }]);
+  wall('z', 9, -6, 10, TALL, [{ c: 6, w: 1.4 }, { c: -2, w: 1.4 }, { c: -5, w: 1.2, base: UPPER, h: 2.4 }]);
   wall('z', 9, -10, -6, H);
   wall('x', -6, -9, 9, TALL, [{ c: 0, w: 3, h: 2.8 }]);
   // West wing: kitchen, studio, vault, court.
@@ -414,26 +464,26 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
   wall('x', 2, 24, 32, 6.5);
   wall('z', 31, 10, 26, H);
 
-  room('foyer', 'Front Hall', -5, 5, 10, 22, TALL, textured(marble, 5, 6, 0x08080a), TRACKS.bottom, 0xffd9a0, 1);
+  room('foyer', 'Front Hall', -5, 5, 10, 22, TALL, textured(marble, 5, 6, 0x08080a), TRACKS.bottom, 0xffd9a0, 1, { floorHole: STAIRWELL });
   room('great', 'Great Room', -9, 9, -6, 10, TALL, textured(wood, 9, 8, 0x0a0705), TRACKS.toosie, 0xffcf90, 1.05);
-  room('kitchen', 'Kitchen', -22, -9, 0, 10, H, textured(marble, 6.5, 5, 0x08080a), TRACKS.dance, 0xfff0d8, 1.1);
-  room('studio', 'Studio', -22, -9, -10, 0, H, textured(carpet, 6, 5, 0x07060a), TRACKS.headlines, 0xb48cff, 0.85, 0x18141f);
-  room('vault', 'The Vault', -22, -15, -15, -10, 3.2, mat(0x1c1e24, 0x060708), TRACKS.jimmy, 0x7dffb0, 0.8, 0x14161a);
+  room('kitchen', 'Kitchen', -22, -9, 0, 10, H, textured(marble, 6.5, 5, 0x08080a), TRACKS.dance, 0xfff0d8, 1.1, { roof: false });
+  room('studio', 'Studio', -22, -9, -10, 0, H, textured(carpet, 6, 5, 0x07060a), TRACKS.headlines, 0xb48cff, 0.85, { ceiling: 0x18141f, roof: false });
+  room('vault', 'The Vault', -22, -15, -15, -10, 3.2, mat(0x1c1e24, 0x060708), TRACKS.jimmy, 0x7dffb0, 0.8, { ceiling: 0x14161a });
   zone('court', 'The Court', -52, -22, -9, 9, TRACKS.nice, 0xfff6e6, 1.35);
   box(30.1, 0.3, 18.1, mat(0x23252c, 0x08090b), -37, TALL + 0.15, 0);
   mansard(-52, -22, -9, 9, TALL);
-  room('awards', 'Awards Room', 9, 20, 2, 10, H, textured(marble, 5.5, 4, 0x08080a), TRACKS.plan, 0xffe2a0, 1.1);
-  room('bedroom', 'Bedroom', 9, 24, -10, 2, H, textured(carpet, 7, 6, 0x08070a), TRACKS.marvins, 0xffb48a, 0.85);
+  room('awards', 'Awards Room', 9, 20, 2, 10, H, textured(marble, 5.5, 4, 0x08080a), TRACKS.plan, 0xffe2a0, 1.1, { roof: false });
+  room('bedroom', 'Bedroom', 9, 24, -10, 2, H, textured(carpet, 7, 6, 0x08070a), TRACKS.marvins, 0xffb48a, 0.85, { roof: false });
   room('closet', 'The Closet', 24, 32, -10, 2, 6.5, textured(wood, 4, 6, 0x0a0705), TRACKS.bling, 0xffe6c4, 1.15);
-  room('cinema', 'Screening Room', -22, -5, 10, 26, H, textured(carpet, 8, 8, 0x08070a), TRACKS.controlla, 0xc8a0ff, 0.8, 0x18141f);
-  room('garage', 'Garage', 5, 31, 10, 26, H, textured(checkerTexture('#2b2d33', '#33353c'), 13, 8, 0x08080a), TRACKS.flex, 0xdfe8ff, 1.15, 0x1c1d22);
+  room('cinema', 'Screening Room', -22, -5, 10, 26, H, textured(carpet, 8, 8, 0x08070a), TRACKS.controlla, 0xc8a0ff, 0.8, { ceiling: 0x18141f, roof: false });
+  room('garage', 'Garage', 5, 31, 10, 26, H, textured(checkerTexture('#2b2d33', '#33353c'), 13, 8, 0x08080a), TRACKS.flex, 0xdfe8ff, 1.15, { ceiling: 0x1c1d22 });
   zone('pool', 'The Pool', -15, 15, -30, -6, TRACKS.passion, 0x7fd8ff, 0.9);
   zone('forecourt', 'Forecourt', -22, 31, 10, 41, TRACKS.feelings, 0xffb070, 0.8);
 
   door('front', 'the front door', 'x', 22, 0, 2.4, { h: 3, kind: 'double', color: 0x1b1512 });
   door('garage-door', 'the garage door', 'x', 26, 18, 12, { h: 3.2, kind: 'roller', color: 0x3b3d45 });
-  door('garage-side', 'the garage', 'z', 5, 19, 1.4);
-  door('cinema-door', 'the screening room', 'z', -5, 19, 1.4, { color: 0x1d1826 });
+  door('garage-side', 'the garage', 'z', 5, 20.3, 1.4);
+  door('cinema-door', 'the screening room', 'z', -5, 20.3, 1.4, { color: 0x1d1826 });
   door('kitchen-door', 'the kitchen', 'z', -9, 5, 1.4);
   door('studio-door', 'the studio', 'z', -9, -3, 1.4, { color: 0x1d1826 });
   door('awards-door', 'the awards room', 'z', 9, 6, 1.4);
@@ -579,13 +629,11 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     tickers.push((time) => (group.rotation.y = time * 0.12));
   };
   chandelier(0, 6.2, 16, 1, 2);
-  block(0.7, 0.9, 2.2, mat(0x1b1512, 0x070504), -4.5, 0.45, 15);
-  box(0.4, 0.06, 0.55, mat(0xf2e9d0, 0x3a3830), -4.5, 0.94, 15);
-  look('guestbook', -4.5, 1, 15, 'Read the guest book', 'Guest book. Latest entry: "New neighbour here. Back tomorrow for the pool."');
-  for (const z of [11.2, 20.8]) {
-    block(0.7, 0.7, 0.7, mat(0x2a2622), 4.2, 0.35, z);
-    cyl(0.05, 0.6, 1.5, 6, mat(0x1e4a2a, 0x06120a), 4.2, 1.45, z);
-  }
+  block(1.4, 0.9, 0.6, mat(0x1b1512, 0x070504), 2.6, 0.45, 21.4);
+  box(0.55, 0.06, 0.4, mat(0xf2e9d0, 0x3a3830), 2.6, 0.94, 21.4);
+  look('guestbook', 2.6, 1, 21.2, 'Read the guest book', 'Guest book. Latest entry: "New neighbour here. Back tomorrow for the pool."');
+  block(0.7, 0.7, 0.7, mat(0x2a2622), -2.6, 0.35, 21.3);
+  cyl(0.05, 0.6, 1.5, 6, mat(0x1e4a2a, 0x06120a), -2.6, 1.45, 21.3);
   box(3, 0.02, 5, mat(0x5a1e1e, 0x140606), 0, 0.045, 16);
 
   // --- Great room ---------------------------------------------------------------------------
@@ -978,7 +1026,7 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
   for (const x of [-16, -12.8, -9.6]) {
     for (let i = 0; i < 4; i++) {
       const z = 13.5 + i * 2.6;
-      if (x === -9.6 && i === 2) continue;
+      if (x === -9.6 && i === 3) continue;
       block(1.1, 0.5, 1.5, mat(0x4a1420, 0x120508), x, 0.25, z);
       box(0.3, 0.9, 1.5, mat(0x4a1420, 0x120508), x + 0.5, 0.75, z);
     }
@@ -1111,6 +1159,263 @@ export function buildHouse(sfx: Sfx, parkedCarId: string | null): House {
     float.rotation.z = Math.sin(time * 1.1) * 0.03;
     guestThing.x = float.position.x;
     guestThing.z = float.position.z;
+  });
+
+  // --- Stairs ----------------------------------------------------------------------------------------------------------
+  const stairs = (x0: number, x1: number, zLow: number, zHigh: number, yLow: number, yHigh: number) => {
+    house.ramps.push({ x0, x1, zLow, zHigh, yLow, yHigh });
+    const steps = 14;
+    const run = Math.abs(zHigh - zLow) / steps;
+    for (let i = 0; i < steps; i++) {
+      const top = yLow + ((yHigh - yLow) * (i + 1)) / steps;
+      const z = zLow + ((zHigh - zLow) * (i + 0.5)) / steps;
+      box(x1 - x0, top - yLow, run, mat(i % 2 ? 0x2a2830 : 0x34323a, 0x08080a), (x0 + x1) / 2, (top + yLow) / 2, z);
+    }
+  };
+  const rail = mat(0xc9a348, 0x3a2c08);
+  // Up from the front hall to a landing, and through to the upstairs lounge.
+  stairs(-4.85, -3.25, 19.4, 12.4, 0, UPPER);
+  solid(-3.3, -3.2, 10.15, 19.4, -1, 6.5);
+  solid(-4.85, -3.25, 12.4, 17.4, -1, 1);
+  for (let i = 0; i < 14; i++) box(0.08, 1.1, 0.08, rail, -3.25, (UPPER * (i + 1)) / 14 + 0.55, 19.4 - (i + 0.5) * 0.5);
+  box(1.6, 0.3, 2.25, stone, -4.05, UPPER - 0.15, 11.275);
+  box(0.08, 1.1, 2.25, rail, -3.25, UPPER + 0.55, 11.275);
+  box(1.6, 1.1, 0.08, rail, -4.05, UPPER + 0.55, 10.2);
+  solid(-4.85, -3.25, 10.12, 10.22, UPPER - 0.2, UPPER + 1.6);
+  sign(['UPSTAIRS'], 1.2, 0.4, -3.18, 1.6, 19.9, 'e', { width: 192, height: 64, bg: '#14110f', fg: '#f0a13a', size: 30 });
+  // Down from the front hall to the basement.
+  stairs(STAIRWELL.x0, STAIRWELL.x1, STAIRWELL.z0, STAIRWELL.z1, BASEMENT, 0);
+  solid(3.2, 3.3, STAIRWELL.z0, STAIRWELL.z1, BASEMENT, 1.2);
+  solid(3.25, 4.85, 11.55, 11.65, -0.2, 1.2);
+  solid(3.25, 4.85, 18.55, 18.65, BASEMENT, -0.5);
+  box(0.08, 1, 7, rail, 3.25, 0.5, 15.1);
+  box(1.6, 1, 0.08, rail, 4.05, 0.5, 11.6);
+  sign(['THE BOTTOM', '↓'], 1.3, 0.7, 3.18, 1.5, 19.2, 'w', { width: 192, height: 96, bg: '#14110f', fg: '#f0a13a', size: 30 });
+
+  // --- Upstairs -----------------------------------------------------------------------------------------------------------
+  onFloor(UPPER, () => {
+    const UH = UPPER_H;
+    wall('x', 26, -22, -5, UH);
+    wall('z', -22, 10, 26, UH);
+    wall('z', -5, 22, 26, UH);
+    wall('x', -10, -22, -9, UH);
+    wall('z', -9, -10, -6, UH);
+    wall('x', 10, -22, -9, UH, [{ c: -11, w: 1.4 }]);
+    wall('x', 0, -22, -9, UH, [{ c: -15, w: 1.4 }]);
+    wall('z', 9, -10, -6, UH);
+    wall('x', -10, 9, 24, UH);
+    wall('x', 2, 9, 24, UH, [{ c: 14, w: 1.4 }]);
+    wall('z', 20, 2, 10, UH);
+    wall('x', 10, 9, 20, UH);
+    box(T, UH - 1.8, 12, stone, 24, 1.8 + (UH - 1.8) / 2, -4);
+
+    room('lounge', 'Upstairs Lounge', -22, -5, 10, 26, UH, textured(wood, 8, 8, 0x0a0705), TRACKS.hold, 0xffc890, 0.95);
+    room('office', 'The Parlay Office', -22, -9, 0, 10, UH, textured(carpet, 6, 5, 0x08070a), TRACKS.grave, 0x9affc0, 0.85, { ceiling: 0x14161a });
+    room('lightbox', 'The Light Box', -22, -9, -10, 0, UH, mat(0x2a2a30), TRACKS.bling, 0xff9ad0, 1.1);
+    room('gym', 'The Gym', 9, 24, -10, 2, UH, mat(0x24262c, 0x070809), TRACKS.energy, 0xe8f0ff, 1.15, { ceiling: 0x1c1d22 });
+    room('guest', 'Guest Suite', 9, 20, 2, 10, UH, textured(carpet, 5.5, 4, 0x08070a), TRACKS.care, 0xffc8a0, 0.9);
+    door('office-door', 'the office', 'x', 10, -11, 1.4);
+    door('lightbox-door', 'the light box', 'x', 0, -15, 1.4, { color: 0xf2efe6 });
+    door('guest-door', 'the guest suite', 'x', 2, 14, 1.4);
+
+    // Gallery across the great room, joining the two wings.
+    zone('gallery', 'The Gallery', -9, 9, -6, -3.6, TRACKS.toosie, 0xffcf90, 1.05);
+    box(18 - T, 0.3, 2.4 - T / 2, stone, 0, -0.15, -4.72);
+    floor(-8.85, 8.85, -5.85, -3.6, textured(wood, 9, 1.2, 0x0a0705));
+    box(17.7, 1.05, 0.08, rail, 0, 0.55, -3.6);
+    solid(-9, 9, -3.65, -3.55, -0.2, 1.6);
+    look('railing', 0, 1, -3.8, 'Look over the railing', 'A long way down to the piano. Somebody has definitely thrown a party favour from here.', 2.4);
+
+    // Lounge: pool table, bar, sofa.
+    block(2.8, 0.85, 1.5, mat(0x241a14, 0x080504), -13, 0.425, 18);
+    box(2.6, 0.06, 1.3, mat(0x1e6a3a, 0x082010), -13, 0.87, 18);
+    for (let i = 0; i < 7; i++) {
+      const ballMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.06, 0), mat([0xf2efe6, 0xc7281e, 0xffd21e, 0x1e3a8a, 0x5fe08a, 0xf0a13a, 0xb98cff][i]!, 0x101010));
+      ballMesh.position.set(-13.8 + i * 0.27, 0.95, 18 + ((i * 7) % 5) * 0.18 - 0.35);
+      stage.add(ballMesh);
+    }
+    box(2.6, 0.1, 1.3, mat(0xffe2a8, 0xffc060), -13, 3, 18);
+    lamp(-13, 2.8, 18, 0xffc870, 3);
+    look('pooltable', -13, 1, 18, 'Look at the pool table', 'The 8 ball is missing. So is whoever beat him last.', 3);
+    block(7, 1.05, 0.7, mat(0x1b1512, 0x070504), -17.5, 0.525, 11.4);
+    box(7.2, 0.06, 0.9, mat(0xe8e2d4, 0x2a2822), -17.5, 1.08, 11.4);
+    for (let i = 0; i < 16; i++) cyl(0.05, 0.07, 0.36, 6, mat([0x1e5a34, 0x8a5a2a, 0xc8ccd4, 0x5a1e24][i % 4]!, 0x0a0a0a), -20.7 + i * 0.42, 1.9, 10.4);
+    box(7, 0.05, 0.3, mat(0x3a2a1e), -17.5, 1.7, 10.4);
+    look('bar', -17.5, 1.3, 11.6, 'Look at the bar', 'A bar stocked for forty people. He has one glass of rosé and goes to bed.', 3);
+    block(1.1, 0.5, 4, mat(0x2a2338, 0x0a0812), -6.2, 0.25, 22.5);
+    box(0.3, 0.8, 4, mat(0x2a2338, 0x0a0812), -5.6, 0.75, 22.5);
+    for (const x of [-19, -15.5, -12, -8.5]) box(1.5, 2, 0.1, paneGlow, x, 1.7, 25.8);
+
+    // Parlay office: a wall of losing tickets.
+    block(2.6, 0.8, 1.2, mat(0x1b1512, 0x070504), -15.5, 0.4, 5);
+    box(0.5, 0.35, 0.05, mat(0x0a0a0e, 0x1a2a3a), -15.5, 1, 5);
+    block(0.7, 0.5, 0.7, mat(0x0c0c10), -13.6, 0.25, 5);
+    const tickets = ['RAPTORS IN 4', 'UFC MAIN EVENT', 'WORLD CUP FINAL', 'SUPER BOWL', 'GAME 7', 'HIS OWN FIGHTER'];
+    tickets.forEach((name, i) => {
+      const z = 1.6 + (i % 3) * 3.4;
+      const y = i < 3 ? 2.4 : 1.2;
+      sign([name, i === 5 ? 'PENDING' : 'LOST'], 2.8, 0.95, -21.8, y, z, 'e', { width: 256, height: 96, bg: '#0a0a0e', fg: i === 5 ? '#f0a13a' : '#ff5a3a', size: 26, border: '#30323a' });
+    });
+    lamp(-20.5, 1.8, 5, 0x5fe08a, 4);
+    look('parlay', -20.4, 1.6, 5, 'Read the betting slips', 'Every slip on the wall lost. The curse is undefeated. One is still pending. It will also lose.', 4.5);
+
+    // The light box: an empty room that slowly changes colour.
+    const glowPanel = new THREE.MeshBasicMaterial({ color: 0xff9ad0 });
+    const panel = (w: number, h: number, d: number, x: number, y: number, z: number) => box(w, h, d, glowPanel, x, y, z);
+    panel(0.05, UH, 9.6, -21.8, UH / 2, -5);
+    panel(12.6, UH, 0.05, -15.5, UH / 2, -9.8);
+    panel(6, UH, 0.05, -18.8, UH / 2, -0.2);
+    panel(5, UH, 0.05, -11.7, UH / 2, -0.2);
+    panel(0.05, UH, 4, -9.2, UH / 2, -7.8);
+    panel(0.05, UH, 4, -9.2, UH / 2, -2.2);
+    panel(12.6, 0.05, 9.6, -15.5, UH - 0.03, -5);
+    panel(12.6, 0.02, 9.6, -15.5, 0.03, -5);
+    tickers.push((time) => glowPanel.color.setHSL((time * 0.03) % 1, 0.55, 0.72));
+    thing(
+      'dance',
+      -15.5,
+      1,
+      -5,
+      'Do the dance',
+      () => {
+        sfx.blip();
+        return 'You do the dance. Elbows out, tiny steps. Nobody is filming, which is a shame.';
+      },
+      'dance',
+      4,
+    );
+
+    // Gym.
+    block(5, 0.4, 5, mat(0x1e3a8a, 0x08102a), 19.5, 0.2, -5);
+    box(4.8, 0.04, 4.8, mat(0xe8e2d4, 0x2a2822), 19.5, 0.42, -5);
+    for (const [dx, dz] of [
+      [-2.4, -2.4],
+      [2.4, -2.4],
+      [-2.4, 2.4],
+      [2.4, 2.4],
+    ] as const)
+      box(0.16, 1.5, 0.16, mat(0xc7281e, 0x3a0906), 19.5 + dx, 1.15, -5 + dz);
+    for (const y of [0.9, 1.3, 1.7]) {
+      for (const dz of [-2.4, 2.4]) box(4.8, 0.04, 0.04, mat(0xf2efe6, 0x4a4840), 19.5, y, -5 + dz);
+      for (const dx of [-2.4, 2.4]) box(0.04, 0.04, 4.8, mat(0xf2efe6, 0x4a4840), 19.5 + dx, y, -5);
+    }
+    look('ring', 19.5, 1.2, -5, 'Look at the boxing ring', 'A full boxing ring. Every beef that was going to be settled here got settled on Instagram instead.', 4.2);
+    cyl(0.28, 0.28, 1.2, 8, mat(0x14141a, 0x050508), 11, 1.6, -8.4);
+    cyl(0.02, 0.02, 1.1, 4, mat(0x9a9a9a), 11, 2.75, -8.4);
+    solid(10.6, 11.4, -8.8, -8);
+    block(3, 0.9, 0.5, mat(0x2a2c34, 0x08090b), 12, 0.45, 1.5);
+    for (let i = 0; i < 6; i++) {
+      const bar = cyl(0.04, 0.04, 0.36, 6, mat(0x9a9a9a, 0x2a2a2a), 10.9 + i * 0.45, 1, 1.5);
+      bar.rotation.x = Math.PI / 2;
+      for (const dz of [-0.16, 0.16]) cyl(0.11, 0.11, 0.08, 8, mat(0x0c0c10, 0x030304), 10.9 + i * 0.45, 1, 1.5 + dz).rotation.x = Math.PI / 2;
+    }
+    look('weights', 12, 1.1, 1.3, 'Look at the weights', 'Dumbbells from 6 to 66. Only the sixes show any wear.', 2.6);
+    box(3, 0.1, 0.5, mat(0xf4f8ff, 0xdfe8ff), 16, UH - 0.08, -5);
+
+    // Guest suite.
+    block(2.4, 0.5, 3, mat(0x101014, 0x040405), 17.5, 0.25, 8.3);
+    box(2.2, 0.3, 2.8, mat(0xece6d6, 0x34322c), 17.5, 0.62, 8.3);
+    box(0.9, 0.16, 0.5, mat(0xf6f2e6, 0x403e36), 17.5, 0.82, 9.3);
+    box(0.12, 0.05, 0.12, mat(0x3a2a1e, 0x1a0e06), 17.5, 0.93, 9.3);
+    block(0.6, 0.6, 0.6, mat(0x1b1512, 0x070504), 15.6, 0.3, 9.4);
+    lamp(15.6, 0.9, 9.4, 0xffa850, 1.8);
+    look('guest', 17.5, 1, 7.6, 'Look at the guest bed', 'The pillow chocolate is monogrammed. Check-out is whenever he remembers you are here.', 3);
+  });
+
+  // --- Basement ------------------------------------------------------------------------------------------------------------
+  onFloor(BASEMENT, () => {
+    const BH = BASEMENT_H;
+    const concrete = mat(0x6a6660, 0x121110);
+    wall('x', 22, -5, 5, BH, [], concrete);
+    wall('z', 5, 10, 22, BH, [], concrete);
+    wall('z', -5, 10, 22, BH, [{ c: 17, w: 1.4 }], concrete);
+    wall('x', 10, -9, 9, BH, [{ c: -0.5, w: 3 }], concrete);
+    wall('z', -9, -6, 10, BH, [], concrete);
+    wall('z', 9, -6, 10, BH, [], concrete);
+    wall('x', -6, -9, 9, BH, [], concrete);
+    wall('x', 12, -13, -5, BH, [], concrete);
+    wall('x', 22, -13, -5, BH, [], concrete);
+    wall('z', -13, 12, 22, BH, [], concrete);
+
+    room('basement', 'Basement', -5, 5, 10, 22, BH, textured(checkerTexture('#2b2d33', '#33353c'), 5, 6, 0x08080a), TRACKS.bottom, 0xffd9a0, 0.85, {
+      roof: false,
+      ceilingHole: STAIRWELL,
+    });
+    room('club', 'The Club', -9, 9, -6, 10, BH, mat(0x101014, 0x040405), TRACKS.nonstop, 0xff5ac8, 0.75, { roof: false, ceiling: 0x0c0c10 });
+    room('cellar', 'Champagne Cellar', -13, -5, 12, 22, BH, textured(plankTexture('#3a342c', '#2a251f'), 4, 5, 0x080706), TRACKS.best, 0xffd070, 0.85, { roof: false });
+    door('cellar-door', 'the cellar', 'z', -5, 17, 1.4, { color: 0x3a2a1e });
+
+    sign(['THE BOTTOM', '(started here)'], 2.6, 1, -4.82, 2, 13, 'e', { bg: '#14110f', fg: '#f0a13a', size: 30, border: '#f0a13a' });
+    look('bottom', -4.6, 1.6, 13, 'Read the plaque', 'A brass plaque: "The Bottom. Started here." The basement has heated floors.', 3);
+
+    // The club: a lit dance floor, a DJ booth and a mirror ball.
+    const tiles: THREE.MeshBasicMaterial[] = [];
+    for (let i = 0; i < 6; i++) {
+      for (let j = 0; j < 6; j++) {
+        const tile = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        tiles.push(tile);
+        box(1.45, 0.06, 1.45, tile, -3.75 + i * 1.5, 0.04, -2.75 + j * 1.5);
+      }
+    }
+    const palette = [0xff3d7f, 0x5fe08a, 0x3aa0ff, 0xf0a13a, 0xb98cff];
+    tickers.push((time) => {
+      const beat = Math.floor(time * 2);
+      tiles.forEach((tile, i) => tile.color.setHex(palette[(i * 7 + beat * (1 + (i % 3))) % palette.length]!).multiplyScalar(0.55));
+    });
+    const mirrorBall = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), mat(0xdfe3ea, 0x50545c));
+    mirrorBall.position.set(0, BH - 0.8, 1);
+    stage.add(mirrorBall);
+    lamp(0, BH - 0.8, 1, 0xffffff, 2.4);
+    tickers.push((time) => (mirrorBall.rotation.y = time * 0.8));
+    const clubLight = new THREE.PointLight(0xff5ac8, 30, 20, 1.5);
+    clubLight.position.set(0, 3, 1);
+    stage.add(clubLight);
+    tickers.push((time) => clubLight.color.setHSL((time * 0.1) % 1, 0.8, 0.6));
+    block(4, 1.1, 1, mat(0x16141c, 0x060509), 0, 0.55, -5);
+    for (const x of [-1, 1]) cyl(0.4, 0.4, 0.05, 12, mat(0x0c0c10, 0x030304), x, 1.13, -5);
+    box(0.6, 0.08, 0.5, mat(0x24212e, 0x0a0812), 0, 1.14, -5);
+    for (const x of [-3.2, 3.2]) {
+      block(1, 2.2, 0.9, mat(0x0c0c10, 0x030304), x, 1.1, -5.2);
+      cyl(0.3, 0.3, 0.06, 10, mat(0x2a2a30, 0x0a0a0c), x, 1.5, -4.72).rotation.x = Math.PI / 2;
+    }
+    thing(
+      'decks',
+      0,
+      1.2,
+      -4.6,
+      'Scratch the record',
+      () => {
+        sfx.drawer();
+        return 'You scratch the record. The empty club goes quiet. Somewhere upstairs, he flinches.';
+      },
+      'decks',
+      2.6,
+    );
+    for (const z of [0, 5]) {
+      block(1, 0.5, 3.4, mat(0x4a1420, 0x120508), 8.2, 0.25, z);
+      box(0.3, 0.8, 3.4, mat(0x4a1420, 0x120508), 8.6, 0.75, z);
+      block(1, 0.5, 3.4, mat(0x4a1420, 0x120508), -8.2, 0.25, z);
+      box(0.3, 0.8, 3.4, mat(0x4a1420, 0x120508), -8.6, 0.75, z);
+    }
+    for (const x of [3.2, 5.2]) cyl(0.05, 0.07, 1, 6, rail, x, 0.5, 8.6);
+    box(2, 0.06, 0.06, mat(0x8a1420, 0x200608), 4.2, 0.9, 8.6);
+    solid(3.1, 5.3, 8.5, 8.7);
+    look('rope', 4.2, 1, 8.6, 'Check the velvet rope', 'A velvet rope, in his own basement. There is a guest list. He is on it twice.', 2.4);
+
+    // Champagne cellar.
+    for (const z of [12.5, 21.5]) {
+      block(7, 3, 0.5, mat(0x241a14, 0x080504), -9, 1.5, z);
+      for (let row = 0; row < 5; row++) {
+        for (let i = 0; i < 12; i++) {
+          const bottle = cyl(0.07, 0.07, 0.1, 6, mat(i % 5 ? 0x1e5a34 : 0xd9b24a, 0x082010), -12.1 + i * 0.56, 0.5 + row * 0.55, z + (z < 17 ? 0.27 : -0.27));
+          bottle.rotation.x = Math.PI / 2;
+        }
+      }
+    }
+    block(1.4, 0.9, 0.8, mat(0x3a2a1e, 0x0a0705), -12, 0.45, 17);
+    cyl(0.06, 0.08, 0.34, 6, mat(0xc8d8e8, 0x40505a), -12, 1.07, 17);
+    lamp(-9, 3.2, 17, 0xffd070, 3);
+    look('cellar', -12, 1.1, 17, 'Look at the odd bottle', 'Four hundred bottles of champagne and one Ontario ice wine, for patriotism.', 2.8);
   });
 
   return house;
